@@ -61,18 +61,21 @@
 }
 .head.chat-head p { text-align: left; }
 .chat-acts {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 6px;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-start;
+  gap: 8px;
   margin: -8px 0 10px;
 }
 .chat-bool {
-  display: flex;
+  display: inline-flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-  padding: 4px 10px 4px 12px;
-  border-radius: 14px;
+  justify-content: flex-start;
+  gap: 8px;
+  width: auto;
+  flex: none;
+  padding: 3px 5px 3px 10px;
+  border-radius: 999px;
   background: var(--tile-up);
   cursor: pointer;
   min-height: 0;
@@ -80,10 +83,19 @@
 .chat-bool span {
   font-weight: 600;
   font-size: 12px;
+  line-height: 1;
 }
 .chat-bool .g-switch {
-  transform: scale(0.72);
-  transform-origin: right center;
+  transform: none;
+  width: 36px;
+  height: 22px;
+}
+.chat-bool .g-switch:before {
+  inset: 3px 17px 3px 3px;
+}
+.chat-bool .g-switch:checked:before {
+  left: 17px;
+  right: 3px;
 }
 .wa-list { padding: 8px; }
 .wa-list .thread {
