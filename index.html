@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="pt-BR" data-accent="ink" data-theme="dark" class="glass-bends">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Studio de Cássio CRM</title>
+  <meta name="description" content="CRM de veterinária e nutrição animal.">
+  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="extra.css?v=m8">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='10' fill='%23161b24'/><circle cx='16' cy='16' r='7' fill='none' stroke='white' stroke-width='4'/></svg>">
+  <script>
+    try {
+      var t = localStorage.glass_theme;
+      if (t ? t == "dark" : matchMedia("(prefers-color-scheme: dark)").matches)
+        document.documentElement.dataset.theme = "dark";
+      else document.documentElement.dataset.theme = "light";
+    } catch (e) {}
+  </script>
+</head>
+<body>
+  <canvas id="scene" aria-hidden="true"></canvas>
+  <div class="waiting" id="boot">
+    <div>
+      <div class="g-loader" aria-hidden="true"><i></i><i></i><i></i></div>
+      <p>Abrindo o studio</p>
+    </div>
+  </div>
+  <div class="app" id="app" hidden></div>
+  <div class="g-toasts" role="status"></div>
+  <script src="app.js"></script>
+</body>
+</html>
