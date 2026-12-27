@@ -349,7 +349,6 @@ function navItems() {
     ["/tasks", "check", "Tarefas"],
     "Studio",
     ["/contacts", "contacts", "Contatos", String(peopleList().length)],
-    ["/companies", "companies", "Empresas"],
     ["/reports", "reports", "Relatórios"],
     ["/settings", "settings", "Ajustes"],
   ];
@@ -598,13 +597,6 @@ function pageContacts() {
   </section>`;
 }
 
-function simplePage(title, line, rows) {
-  return `<header class="head"><div><h1>${title}</h1><p>${line}</p></div></header>
-    <section class="glass glass-light g-card">
-      <ul class="plain">${rows.map((r) => `<li>${r.img ? `<img class="thumb" alt="" src="${r.img}" style="width:52px;height:52px">` : face(r.face, 46)}<span><b>${r.b}</b><small>${r.s}</small></span><b>${r.end || ""}</b></li>`).join("")}</ul>
-    </section>`;
-}
-
 function pageAgent() {
   const a = state.agent;
   const rules = a.rules || [];
@@ -755,7 +747,6 @@ function moreSheet(cur) {
     ["/agente", "agent", "Agente"],
     ["/tasks", "check", "Tarefas"],
     ["/contacts", "contacts", "Contatos"],
-    ["/companies", "companies", "Empresas"],
     ["/reports", "reports", "Relatórios"],
     ["/settings", "settings", "Ajustes"],
   ];
@@ -782,10 +773,6 @@ function viewFor(p) {
   if (p.startsWith("/tasks")) return pageTasks();
   if (p.startsWith("/settings")) return pageSettings();
   if (p.startsWith("/contacts")) return pageContacts();
-  if (p.startsWith("/companies")) return simplePage("Empresas", "Labs, pet shops e ração.", [
-    { face: "viktor", b: "Labvet Bahia", s: "Exames e painel nutricional · Salvador", end: "Laboratório" },
-    { face: "marco", b: "Agropecuária Itapuã", s: "Ração terapêutica e amostras", end: "Pet shop" },
-  ]);
   if (p.startsWith("/reports")) return pageReports();
   if (p.startsWith("/sign-in")) return `<header class="head"><div><h1>Studio de Cássio</h1><p>Você ainda está no demo.</p></div></header>
     <section class="glass glass-light g-card">${btn("Voltar para Hoje", "g-primary g-md", 'data-act="home"')}</section>`;

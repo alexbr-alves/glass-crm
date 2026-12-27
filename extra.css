@@ -42,6 +42,9 @@
   text-align: left;
 }
 .head.home-head .face { flex: none; }
+@media (min-width: 901px) {
+  .head.home-head .face { display: none; }
+}
 .head.chat-head {
   display: flex;
   flex-direction: row;
