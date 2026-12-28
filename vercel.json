@@ -19,13 +19,13 @@
   ],
   "functions": {
     "api/contacts.js": {
-      "maxDuration": 30
+      "maxDuration": 60
     },
     "api/picture.js": {
       "maxDuration": 20
     },
     "api/chats.js": {
-      "maxDuration": 30
+      "maxDuration": 60
     },
     "api/messages.js": {
       "maxDuration": 30

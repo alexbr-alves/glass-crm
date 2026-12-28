@@ -654,20 +654,63 @@ function shouldFold(a, b) {
 }
 function foldPairs(list, merge) {
   const out = list.slice();
-  let changed = true;
-  while (changed) {
-    changed = false;
-    outer: for (let i = 0; i < out.length; i++) {
-      for (let j = i + 1; j < out.length; j++) {
-        if (!shouldFold(out[i], out[j])) continue;
-        out[i] = merge(out[i], out[j]);
-        out.splice(j, 1);
-        changed = true;
-        break outer;
-      }
+  const parent = out.map((_, i) => i);
+  const find = (i) => {
+    while (parent[i] !== i) {
+      parent[i] = parent[parent[i]];
+      i = parent[i];
+    }
+    return i;
+  };
+  const unite = (i, j) => {
+    i = find(i);
+    j = find(j);
+    if (i !== j) parent[j] = i;
+  };
+  const byPic = new Map();
+  const byName = new Map();
+  for (let i = 0; i < out.length; i++) {
+    const pic = picKey(out[i]);
+    if (pic) {
+      if (byPic.has(pic)) unite(i, byPic.get(pic));
+      else byPic.set(pic, i);
+    }
+    const name = foldName(out[i]);
+    if (name) {
+      if (!byName.has(name)) byName.set(name, []);
+      byName.get(name).push(i);
     }
   }
-  return out;
+  for (const idxs of byName.values()) {
+    if (idxs.length < 2) continue;
+    const known = [];
+    const empty = [];
+    for (const i of idxs) {
+      if (compactPhone(out[i])) known.push(i);
+      else empty.push(i);
+    }
+    const buckets = new Map();
+    for (const i of known) {
+      const p = compactPhone(out[i]);
+      if (!buckets.has(p)) buckets.set(p, []);
+      buckets.get(p).push(i);
+    }
+    for (const group of buckets.values()) {
+      for (let n = 1; n < group.length; n++) unite(group[0], group[n]);
+    }
+    if (buckets.size === 1) {
+      const root = known[0];
+      for (const i of empty) unite(root, i);
+    } else if (buckets.size === 0 && empty.length) {
+      for (let n = 1; n < empty.length; n++) unite(empty[0], empty[n]);
+    }
+  }
+  const groups = new Map();
+  for (let i = 0; i < out.length; i++) {
+    const r = find(i);
+    groups.set(r, groups.has(r) ? merge(groups.get(r), out[i]) : out[i]);
+  }
+  return [...groups.values()];
 }
 function nicerName(a, b) {
   const score = (n) => {
@@ -727,7 +770,7 @@ function uniquePeople(list) {
   return foldPairs(out, mergePersonRecord);
 }
 function peopleList() {
-  return uniquePeople(state.evo.contacts || [])
+  return (state.evo.contacts || [])
     .filter((c) => !c.isGroup)
     .sort((a, b) => {
       const an = (a.pushName || "").trim();
@@ -749,7 +792,7 @@ function threads() {
   return evoConfigured() ? (state.evo.threads || []) : WA;
 }
 function sortedThreads() {
-  const list = uniquePeople(threads());
+  const list = threads();
   return list.some((t) => t.at)
     ? [...list].sort((a, b) => (b.at || 0) - (a.at || 0))
     : list;
@@ -834,7 +877,7 @@ async function fetchEvolutionChats(quiet = true) {
   state.evo.chatsError = "";
   render();
   const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), 28000);
+  const timer = setTimeout(() => ctrl.abort(), 45000);
   try {
     const res = await fetch("/api/chats", {
       method: "POST",
@@ -1186,7 +1229,7 @@ async function fetchEvolutionContacts() {
   state.evo.error = "";
   render();
   const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), 28000);
+  const timer = setTimeout(() => ctrl.abort(), 45000);
   try {
     const res = await fetch("/api/contacts", {
       method: "POST",
