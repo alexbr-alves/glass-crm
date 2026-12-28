@@ -624,6 +624,48 @@ async function getWhisper(onProgress) {
 }
 async function transcribeMsg(msg) {
   if (!msg?.key?.id || msg.transcriptLoading) return;
+  if (state.evo.openai) {
+    await transcribeMsgCloud(msg);
+    return;
+  }
+  await transcribeMsgLocal(msg);
+}
+async function transcribeMsgCloud(msg) {
+  if (!evoConfigured()) {
+    toast("Conecte a Evolution em Ajustes.", "bad");
+    go("/settings");
+    return;
+  }
+  msg.transcriptLoading = true;
+  msg.transcriptStatus = "Transcrevendo no Groq…";
+  render();
+  try {
+    const res = await fetch("/api/transcribe", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        url: state.evo.url,
+        instance: state.evo.instance,
+        key: state.evo.key,
+        openai: state.evo.openai,
+        message: { key: msg.key },
+      }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || "Falha na transcrição");
+    const text = String(data.text || "").trim();
+    if (!text) throw new Error("A transcrição veio vazia.");
+    msg.transcript = text;
+    toast("Áudio transcrito no Groq.");
+  } catch (err) {
+    toast(err.message || "Não deu para transcrever.", "bad");
+  } finally {
+    msg.transcriptLoading = false;
+    msg.transcriptStatus = "";
+    render();
+  }
+}
+async function transcribeMsgLocal(msg) {
   msg.transcriptLoading = true;
   msg.transcriptStatus = "Preparando áudio…";
   render();
@@ -1266,7 +1308,8 @@ function pageSettings() {
           <div class="g-field"><input name="url" placeholder=" " value="${esc(state.evo.url)}" autocomplete="url"><label>URL da Evolution</label></div>
           <div class="g-field"><input name="instance" placeholder=" " value="${esc(state.evo.instance)}" autocomplete="off"><label>Instância</label></div>
           <div class="g-field"><input name="key" type="password" placeholder=" " value="${esc(state.evo.key)}" autocomplete="off"><label>API key</label></div>
-          <p class="soft">Áudio transcreve neste aparelho, com Whisper. Na primeira vez o navegador baixa o modelo (~30 MB).</p>
+          <div class="g-field"><input name="openai" type="password" placeholder=" " value="${esc(state.evo.openai)}" autocomplete="off"><label>Chave Groq (gsk_…)</label></div>
+          <p class="soft">Com a chave Groq, o áudio transcreve na nuvem (plano grátis). Sem chave, usa Whisper neste aparelho.</p>
           ${btn(state.evo.loading ? "Buscando…" : "Salvar e buscar contatos", "g-primary g-sm", `data-act="evo-save"${state.evo.loading ? " disabled" : ""}`)}
         </form>
       </section>
