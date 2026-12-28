@@ -572,10 +572,36 @@ function evoConfigured() {
 }
 function telKeys(d) {
   if (!d || d.length < 10) return [];
-  const keys = [`tel:${d}`];
-  if (d.startsWith("55") && d.length === 13) keys.push(`tel:${d.slice(0, 4)}${d.slice(5)}`);
-  if (d.startsWith("55") && d.length === 12) keys.push(`tel:${d.slice(0, 4)}9${d.slice(4)}`);
-  return keys;
+  const keys = new Set([`tel:${d}`]);
+  const withCc = d.startsWith("55") ? d : `55${d}`;
+  const noCc = withCc.startsWith("55") && withCc.length >= 12 ? withCc.slice(2) : d;
+  keys.add(`tel:${withCc}`);
+  keys.add(`tel:${noCc}`);
+  if (withCc.length === 13) {
+    const eight = withCc.slice(0, 4) + withCc.slice(5);
+    keys.add(`tel:${eight}`);
+    keys.add(`tel:${eight.slice(2)}`);
+  }
+  if (withCc.length === 12) {
+    const nine = withCc.slice(0, 4) + "9" + withCc.slice(4);
+    keys.add(`tel:${nine}`);
+    keys.add(`tel:${nine.slice(2)}`);
+  }
+  return [...keys];
+}
+function namePhoneKey(row) {
+  const name = String(row?.pushName || row?.name || "")
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+  let d = String(row?.phone || "").replace(/\D/g, "");
+  if (d.length < 10) d = jidDigits(row?.pnJid || "");
+  if (!name || name.length < 4 || d.length < 10) return "";
+  const withCc = d.startsWith("55") ? d : `55${d}`;
+  const compact = withCc.length === 13 ? withCc.slice(0, 4) + withCc.slice(5) : withCc;
+  return `np:${name}|${compact}`;
 }
 function personKeys(row) {
   const keys = [];
@@ -586,6 +612,8 @@ function personKeys(row) {
     if (!/@lid$/i.test(s)) keys.push(...telKeys(jidDigits(s)));
   }
   keys.push(...telKeys(String(row?.phone || "").replace(/\D/g, "")));
+  const np = namePhoneKey(row);
+  if (np) keys.push(np);
   return keys;
 }
 function nicerName(a, b) {
@@ -667,7 +695,7 @@ function threads() {
   return evoConfigured() ? (state.evo.threads || []) : WA;
 }
 function sortedThreads() {
-  const list = threads();
+  const list = uniquePeople(threads());
   return list.some((t) => t.at)
     ? [...list].sort((a, b) => (b.at || 0) - (a.at || 0))
     : list;
