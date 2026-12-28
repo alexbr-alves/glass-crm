@@ -616,12 +616,66 @@ function personKeys(row) {
   if (np) keys.push(np);
   return keys;
 }
+function foldName(row) {
+  const name = String(row?.pushName || row?.name || "")
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+  if (name.replace(/[^a-z]/g, "").length < 4) return "";
+  return name;
+}
+function compactPhone(row) {
+  let d = String(row?.phone || "").replace(/\D/g, "");
+  if (d.length < 10) {
+    const jid = String(row?.pnJid || row?.remoteJid || row?.jid || "");
+    if (jid && !/@lid$/i.test(jid) && !isGroupJid(jid)) d = jidDigits(jid);
+  }
+  if (d.length < 10) return "";
+  const withCc = d.startsWith("55") ? d : `55${d}`;
+  return withCc.length === 13 ? withCc.slice(0, 4) + withCc.slice(5) : withCc;
+}
+function picKey(row) {
+  const p = String(row?.profilePicUrl || row?.pic || "").trim();
+  if (p.length < 24) return "";
+  return p.split("?")[0];
+}
+function shouldFold(a, b) {
+  const picA = picKey(a);
+  const picB = picKey(b);
+  if (picA && picB && picA === picB) return true;
+  const na = foldName(a);
+  const nb = foldName(b);
+  if (!na || na !== nb) return false;
+  const ta = compactPhone(a);
+  const tb = compactPhone(b);
+  return !ta || !tb || ta === tb;
+}
+function foldPairs(list, merge) {
+  const out = list.slice();
+  let changed = true;
+  while (changed) {
+    changed = false;
+    outer: for (let i = 0; i < out.length; i++) {
+      for (let j = i + 1; j < out.length; j++) {
+        if (!shouldFold(out[i], out[j])) continue;
+        out[i] = merge(out[i], out[j]);
+        out.splice(j, 1);
+        changed = true;
+        break outer;
+      }
+    }
+  }
+  return out;
+}
 function nicerName(a, b) {
   const score = (n) => {
     const s = String(n || "").trim();
     if (!s) return 0;
-    if (/^\+?\d[\d\s.-]*$/.test(s)) return 1;
-    return 10 + s.length;
+    if (/^[-.=_\s]+$/.test(s)) return 1;
+    if (/^\+?\d[\d\s.-]*$/.test(s)) return 2;
+    return 10 + s.replace(/[^A-Za-zÀ-ÿ]/g, "").length;
   };
   return score(a) >= score(b) ? (a || b || "") : (b || a || "");
 }
@@ -670,7 +724,7 @@ function uniquePeople(list) {
     }
     for (const k of personKeys(out[found])) idx.set(k, found);
   }
-  return out;
+  return foldPairs(out, mergePersonRecord);
 }
 function peopleList() {
   return uniquePeople(state.evo.contacts || [])
