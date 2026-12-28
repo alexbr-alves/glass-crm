@@ -26,19 +26,14 @@ const I = {
 const state = {
   fabric: 0,
   dayDone: [false, false, false],
-  todos: [
-    { t: "Assumir a conversa do Marcos no WhatsApp", on: false },
-    { t: "Confirmar o horário das 15:00 com a Jaqueline", on: false },
-    { t: "Revisar o manual de regras do agente", on: true },
-    { t: "Atualizar os contatos na Evolution", on: false },
-    { t: "Responder a Lúcia sobre a dieta da Luna", on: false },
-  ],
-  extraTodos: [],
-  calDay: 6,
+  todos: [],
+  tasks: [],
+  events: [],
+  calWeek: 0,
+  calDay: (new Date().getDay() + 6) % 7,
   calForm: false,
-  calExtra: {},
   link: {},
-  draft: { todo: "", task: "", calTitle: "", calTime: "09:00" },
+  draft: { todo: "", todoDate: "", task: "", taskDate: "", calTitle: "", calTime: "09:00", calDate: "" },
   taskBy: 0,
   more: false,
   peopleQ: "",
@@ -99,35 +94,6 @@ const FABRICS = [
   { name: "Lã açafrão", price: 4800, c: "#dc9a26", img: "img/rooms/living-saffron.webp" },
   { name: "Lã tomate", price: 4800, c: "#c5311f", img: "img/rooms/living-tomato.webp" },
 ];
-
-const TASKS = [
-  { t: "Assumir a conversa do Marcos no WhatsApp", sub: "Chat · humano", who: "Vinícius", face: "vinicius", due: "Hoje", g: "Hoje" },
-  { t: "Confirmar o horário das 15:00 com a Jaqueline", sub: "Agenda", who: "Vinícius", face: "vinicius", due: "Hoje", g: "Hoje" },
-  { t: "Responder a Lúcia sobre a dieta da Luna", sub: "Chat · agente", who: "Vinícius", face: "vinicius", due: "Amanhã", g: "Esta semana" },
-  { t: "Revisar o manual de regras do agente", sub: "Agente", who: "Vinícius", face: "vinicius", due: "ter 29 dez", g: "Esta semana" },
-  { t: "Buscar tutores na Evolution", sub: "Contatos", who: "Camila Rocha", face: "priya", due: "qua 30 dez", g: "Esta semana" },
-  { t: "Passar o follow-up da Juliana para o agente", sub: "Chat", who: "Vinícius", face: "vinicius", due: "sex 1 jan", g: "Esta semana" },
-  { t: "Arquivar conversas encerradas", sub: "Chat", who: "Camila Rocha", face: "priya", due: "Depois", g: "Depois" },
-  { t: "Atualizar horário de atendimento do agente", sub: "Agente", who: "Camila Rocha", face: "priya", due: "Depois", g: "Depois" },
-];
-
-const WEEK = [
-  { d: "seg", n: 21, dots: 1 },
-  { d: "ter", n: 22, dots: 1 },
-  { d: "qua", n: 23, dots: 1 },
-  { d: "qui", n: 24, dots: 1 },
-  { d: "sex", n: 25, dots: 0 },
-  { d: "sáb", n: 26, dots: 0 },
-  { d: "dom", n: 27, dots: 3 },
-];
-
-const CAL_EVENTS = {
-  6: [
-    { t: "15:00", title: "Avaliação nutricional · Mel", sub: "Jaqueline Ribeiro · Pituba, 60 min", img: "img/pets/thor.jpg", who: "Jaqueline Ribeiro", face: "zola", chat: "ines" },
-    { t: "16:30", title: "Retorno · Max", sub: "André Pereira · Lauro de Freitas, 45 min", img: "img/pets/max.jpg", who: "André Pereira", face: "arjun", chat: "marco" },
-    { t: "18:00", title: "Ajuste de dieta · Mingau", sub: "Juliana Costa · WhatsApp, 30 min", img: "img/pets/mochi.jpg", who: "Camila Rocha", face: "priya", chat: "yuna" },
-  ],
-};
 
 const WA = [
   { id: "ines", jid: "5571988124401@s.whatsapp.net", name: "Lúcia Souza", face: "maya", phone: "+55 71 98812-4401", status: "agente", unread: true, when: "agora",
@@ -374,86 +340,204 @@ function agentMuted(t) {
 function ignoreLabel(row) {
   return row.name || jidToPhone(row.jid) || row.jid;
 }
-function suggestContacts(n = 6) {
+function uid() {
+  return Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+}
+function isoDay(d = new Date()) {
+  const x = d instanceof Date ? new Date(d) : parseISO(d);
+  const y = x.getFullYear();
+  const m = String(x.getMonth() + 1).padStart(2, "0");
+  const da = String(x.getDate()).padStart(2, "0");
+  return `${y}-${m}-${da}`;
+}
+function parseISO(iso) {
+  const [y, m, da] = String(iso || "").split("-").map(Number);
+  if (!y || !m || !da) return new Date();
+  return new Date(y, m - 1, da);
+}
+function mondayOf(d = new Date()) {
+  const x = new Date(d);
+  x.setHours(0, 0, 0, 0);
+  x.setDate(x.getDate() - ((x.getDay() + 6) % 7));
+  return x;
+}
+function addDays(d, n) {
+  const x = new Date(d);
+  x.setDate(x.getDate() + n);
+  return x;
+}
+function weekMonday() {
+  return addDays(mondayOf(new Date()), state.calWeek * 7);
+}
+function selectedDayISO() {
+  return isoDay(addDays(weekMonday(), state.calDay));
+}
+function weekDays() {
+  const start = weekMonday();
+  const names = ["seg", "ter", "qua", "qui", "sex", "sáb", "dom"];
+  return names.map((d, i) => {
+    const date = addDays(start, i);
+    const iso = isoDay(date);
+    return { i, d, n: date.getDate(), iso, dots: state.events.filter((e) => e.day === iso).length };
+  });
+}
+function fmtDate(iso) {
+  return parseISO(iso).toLocaleDateString("pt-BR", { weekday: "long", day: "numeric", month: "long" });
+}
+function fmtShort(iso) {
+  const d = parseISO(iso);
+  const today = isoDay();
+  if (iso === today) return "Hoje";
+  if (iso === isoDay(addDays(new Date(), 1))) return "Amanhã";
+  return d.toLocaleDateString("pt-BR", { weekday: "short", day: "numeric", month: "short" });
+}
+function weekEndISO() {
+  return isoDay(addDays(mondayOf(new Date()), 6));
+}
+function taskBucket(t) {
+  const today = isoDay();
+  const d = t.date || today;
+  if (d < today) return "Atrasadas";
+  if (d === today) return "Hoje";
+  if (d <= weekEndISO()) return "Esta semana";
+  return "Depois";
+}
+function loadPlan() {
+  try {
+    const raw = JSON.parse(localStorage.glass_plan || "null");
+    if (Array.isArray(raw?.tasks)) state.tasks = raw.tasks;
+    if (Array.isArray(raw?.events)) state.events = raw.events;
+  } catch {}
+}
+function savePlan() {
+  try { localStorage.glass_plan = JSON.stringify({ tasks: state.tasks, events: state.events }); } catch {}
+}
+function asPick(row) {
+  return {
+    id: row.id || row.remoteJid || row.jid || "",
+    jid: row.jid || row.remoteJid || "",
+    name: row.name || row.pushName || "",
+    face: row.face || "",
+    pic: row.pic || row.profilePicUrl || "",
+  };
+}
+function peopleHits(q = "", n = 8) {
+  const ql = String(q || "").trim().toLowerCase();
   const seen = new Set();
   const out = [];
+  const push = (row) => {
+    const p = asPick(row);
+    if (!p.id || seen.has(p.id) || isGroupJid(p.jid)) return;
+    const blob = `${p.name} ${p.jid} ${jidToPhone(p.jid)}`.toLowerCase();
+    if (ql && !blob.includes(ql)) return;
+    seen.add(p.id);
+    out.push(p);
+  };
   for (const t of sortedThreads()) {
-    if (!t?.id || seen.has(t.id) || isGroupJid(t.jid)) continue;
-    seen.add(t.id);
-    out.push({ id: t.id, jid: t.jid || "", name: t.name, face: t.face || "", pic: t.pic || "" });
-    if (out.length >= n) break;
+    push(t);
+    if (out.length >= n) return out;
+  }
+  for (const c of peopleList()) {
+    push(c);
+    if (out.length >= n) return out;
   }
   return out;
 }
-function contactPicker(kind) {
-  const picks = suggestContacts(6);
-  const stored = state.link[kind];
-  const sel = stored === undefined ? picks[0] : stored;
-  const shown = [...picks];
-  if (sel?.id && !shown.some((c) => c.id === sel.id)) shown.unshift(sel);
-  return `<div class="link-picks">
-    <small>Associar a um contato <span>(sugestão do topo do chat)</span></small>
-    <div class="link-chips">
-      ${shown.map((c) => `<button type="button" class="link-chip" data-on="${sel?.id === c.id}" data-act="link-contact" data-kind="${kind}" data-id="${esc(c.id)}" data-jid="${esc(c.jid || "")}" data-name="${esc(c.name)}" data-face="${esc(c.face || "")}" data-pic="${esc(c.pic || "")}">${esc((c.name || "").split(" ")[0] || "Contato")}</button>`).join("")}
-      <button type="button" class="link-chip link-chip-none" data-on="${!sel}" data-act="link-contact" data-kind="${kind}" data-id="">Sem contato</button>
+function peopleMenuHTML(kind, q) {
+  const hits = peopleHits(q, 8);
+  const hint = q.trim() ? "Resultados" : "Do topo do chat";
+  return `<ul class="people-menu" role="listbox" aria-label="${hint}">
+    ${hits.length ? hits.map((c) => `<li><button type="button" class="people-hit" data-act="link-contact" data-kind="${kind}" data-id="${esc(c.id)}" data-jid="${esc(c.jid)}" data-name="${esc(c.name)}" data-face="${esc(c.face)}" data-pic="${esc(c.pic)}">${evoPortrait({ face: c.face, profilePicUrl: c.pic, pushName: c.name }, 36)}<span><b>${esc(c.name)}</b><small>${esc(jidToPhone(c.jid) || "WhatsApp")}</small></span></button></li>`).join("") : `<li class="people-empty">Nenhum contato</li>`}
+    <li><button type="button" class="people-hit people-none" data-act="link-contact" data-kind="${kind}" data-id="">Sem contato</button></li>
+  </ul>`;
+}
+function peopleComboHTML(kind) {
+  const sel = state.link[kind];
+  if (sel?.id) {
+    return `<div class="people-combo" data-kind="${kind}">
+      <button type="button" class="people-picked" data-act="people-clear" data-kind="${kind}">
+        ${evoPortrait({ face: sel.face, profilePicUrl: sel.pic, pushName: sel.name }, 32)}
+        <span><b>${esc(sel.name)}</b><small>Trocar contato</small></span>
+      </button>
+    </div>`;
+  }
+  return `<div class="people-combo" data-kind="${kind}">
+    <div class="people-field">
+      <input name="peopleQ" data-kind="${kind}" placeholder="Buscar contato" autocomplete="off" aria-label="Associar a um contato" aria-autocomplete="list">
     </div>
   </div>`;
 }
+function openPeopleMenu(kind, q = "") {
+  const combo = document.querySelector(`.people-combo[data-kind="${kind}"]`);
+  if (!combo) return;
+  combo.classList.add("is-open");
+  combo.querySelector(".people-menu")?.remove();
+  const field = combo.querySelector(".people-field") || combo;
+  field.insertAdjacentHTML("beforeend", peopleMenuHTML(kind, q));
+}
+function closePeopleMenus() {
+  document.querySelectorAll(".people-combo").forEach((el) => el.classList.remove("is-open"));
+  document.querySelectorAll(".people-menu").forEach((el) => el.remove());
+}
 function linkedFrom(kind) {
-  const stored = state.link[kind];
-  const c = stored === undefined ? suggestContacts(1)[0] : stored;
+  const c = state.link[kind];
   if (!c?.id) return {};
   return { contact: c.name, contactId: c.id, jid: c.jid || "", face: c.face || "", pic: c.pic || "" };
 }
-function addTaskFromForm(form) {
+function addTaskFromForm(form, kind = "task") {
   if (!form) return;
-  const v = form.task.value.trim();
+  const v = (form.task?.value || "").trim();
   if (!v) return;
-  const i = [...form.querySelectorAll("[name=when]")].findIndex((r) => r.checked);
-  const due = ["Hoje", "Amanhã", "Depois"][i] || "Hoje";
-  const g = i === 2 ? "Depois" : i === 1 ? "Esta semana" : "Hoje";
-  const linked = linkedFrom("task");
-  TASKS.unshift({
+  const date = (form.date?.value || "").trim() || isoDay();
+  const linked = linkedFrom(kind);
+  state.tasks.unshift({
+    id: uid(),
     t: v,
-    sub: linked.contact ? "Chat" : "",
-    who: "Vinícius",
-    face: linked.face || "vinicius",
-    due,
-    g,
+    on: false,
+    date,
     ...linked,
   });
-  delete state.link.task;
-  state.draft.task = "";
+  delete state.link[kind];
+  if (kind === "todo") { state.draft.todo = ""; state.draft.todoDate = ""; }
+  else { state.draft.task = ""; state.draft.taskDate = ""; }
+  savePlan();
   render();
 }
 function addCalFromForm(form) {
   if (!form) return;
   const title = (form.title?.value || "").trim();
   const time = (form.time?.value || "").trim() || "09:00";
+  const day = (form.date?.value || "").trim() || selectedDayISO();
   if (!title) return;
   const linked = linkedFrom("cal");
-  const day = state.calDay;
-  if (!state.calExtra[day]) state.calExtra[day] = [];
-  state.calExtra[day].push({
+  state.events.push({
+    id: uid(),
+    day,
     t: time,
     title,
-    sub: linked.contact || "Studio",
-    who: linked.contact || "Vinícius",
+    sub: linked.contact || "",
+    who: linked.contact || "",
     contact: linked.contact || "",
     chat: linked.contactId || "",
     jid: linked.jid || "",
     face: linked.face || "",
     pic: linked.pic || "",
+    done: false,
   });
+  const picked = parseISO(day);
+  state.calWeek = Math.round((mondayOf(picked) - mondayOf(new Date())) / (7 * 24 * 60 * 60 * 1000));
+  state.calDay = (picked.getDay() + 6) % 7;
   state.calForm = false;
   delete state.link.cal;
   state.draft.calTitle = "";
   state.draft.calTime = "09:00";
+  state.draft.calDate = "";
+  savePlan();
   toast("Horário marcado.");
   render();
 }
-function dayEvents() {
-  return [...(CAL_EVENTS[state.calDay] || []), ...(state.calExtra[state.calDay] || [])];
+function dayEvents(iso = selectedDayISO()) {
+  return state.events.filter((e) => e.day === iso).sort((a, b) => String(a.t).localeCompare(String(b.t)));
 }
 function saveEvoConfig() {
   try {
@@ -1085,7 +1169,10 @@ function tools() {
 
 function pageToday() {
   const waiting = threads().filter((t) => t.status === "humano" || t.unread);
-  const ev = dayEvents();
+  const today = isoDay();
+  const ev = dayEvents(today);
+  const todayTasks = state.tasks.filter((x) => (x.date || today) === today);
+  const open = todayTasks.filter((x) => !x.on).length;
   const rulesOn = (state.agent.rules || []).filter((r) => r.on).length;
   return `<header class="head home-head">
     <h1>${greet()}, Vinícius</h1>
@@ -1094,13 +1181,13 @@ function pageToday() {
   <div class="grid">
     <section class="glass glass-light g-card day">
       <header class="g-card-top"><h3>Agenda de hoje</h3><a class="more" href="#/calendar">${todayLabel()}${ico("chev")}</a></header>
-      <ol>
-        ${ev.map((row, i) => `<li data-done="${state.dayDone[i]}" data-next="${!state.dayDone[i] && state.dayDone.slice(0, i).every(Boolean)}">
-          <time>${row.t}</time>
-          <button type="button" class="day-main" data-act="write" data-id="${row.chat || "ines"}">${face(row.face, 52)}<span><b>${row.title}</b><small>${row.sub}</small></span></button>
-          <button type="button" class="tick" aria-pressed="${state.dayDone[i]}" aria-label="${row.title}: feito" data-act="tick" data-i="${i}">${ico("check")}</button>
+      ${ev.length ? `<ol>
+        ${ev.map((row) => `<li data-done="${!!row.done}" data-next="${!row.done}">
+          <time>${esc(row.t)}</time>
+          <button type="button" class="day-main"${row.chat ? ` data-act="write" data-id="${esc(row.chat)}"` : ""}>${evoPortrait({ face: row.face, profilePicUrl: row.pic, pushName: row.contact || row.title }, 52)}<span><b>${esc(row.title)}</b><small>${esc(row.contact || row.sub || "")}</small></span></button>
+          <button type="button" class="tick" aria-pressed="${!!row.done}" aria-label="${esc(row.title)}: feito" data-act="tick" data-id="${esc(row.id)}">${ico("check")}</button>
         </li>`).join("")}
-      </ol>
+      </ol>` : `<p class="empty">Nada marcado hoje.</p>`}
     </section>
     <section class="glass glass-light g-card quiet">
       <header class="g-card-top"><h3>Conversas</h3><a class="more" href="#/chat">Abrir o chat${ico("chev")}</a></header>
@@ -1122,17 +1209,18 @@ function pageToday() {
       <p class="soft">Manual: ${rulesOn} regras obrigatórias. ${state.agent.handoff ? "Passa para humano quando pedirem." : "Não passa sozinho."}</p>
     </section>
     <section class="glass glass-light g-card todo">
-      <header class="g-card-top"><h3>Tarefas de hoje</h3><span class="soft"><a class="more" href="#/tasks">Todas as ${TASKS.length + state.extraTodos.length}${ico("chev")}</a></span></header>
+      <header class="g-card-top"><h3>Tarefas de hoje</h3><span class="soft"><a class="more" href="#/tasks">${open ? `${open} abertas` : "Ver todas"}${ico("chev")}</a></span></header>
       <div>
-        ${state.todos.map((x, i) => `<label class="g-check" data-strike="true">
-          <input type="checkbox" ${x.on ? "checked" : ""} data-act="todo" data-i="${i}">
+        ${todayTasks.length ? todayTasks.map((x) => `<label class="g-check" data-strike="true">
+          <input type="checkbox" ${x.on ? "checked" : ""} data-act="todo" data-id="${esc(x.id)}">
           <span class="g-box">${ico("check")}</span>
           <span class="g-check-text">${esc(x.t)}${x.contact ? `<small>${esc(x.contact)}</small>` : ""}</span>
-        </label>`).join("")}
+        </label>`).join("") : `<p class="empty">Nenhuma tarefa hoje.</p>`}
       </div>
       <form class="todo-add" data-act="add-todo">
         <div class="todo-add-row">${ico("plus")}<input aria-label="Adicionar uma tarefa" placeholder="Adicionar uma tarefa" name="task" value="${esc(state.draft.todo)}"></div>
-        ${contactPicker("todo")}
+        <div class="g-field"><input type="date" name="date" value="${esc(state.draft.todoDate || today)}"><label>Data</label></div>
+        ${peopleComboHTML("todo")}
       </form>
     </section>
   </div>`;
@@ -1228,9 +1316,9 @@ function pageWhatsApp() {
 }
 
 function pageCalendar() {
-  const ev = dayEvents();
-  const day = WEEK[state.calDay];
-  const names = ["Segunda","Terça","Quarta","Quinta","Sexta","Sábado","Domingo"];
+  const iso = selectedDayISO();
+  const ev = dayEvents(iso);
+  const days = weekDays();
   return `<header class="head"><div>
     <h1>Agenda</h1>
     <p>${ev.length} ${ev.length === 1 ? "horário" : "horários"} neste dia.</p>
@@ -1238,39 +1326,55 @@ function pageCalendar() {
   <div class="agenda">
     <div class="g-x g-week" role="group" aria-label="Dia">
       <div class="g-date-top">
-        <button type="button" class="g-round" aria-label="Semana anterior">${ico("chevL")}</button>
-        <b aria-live="polite">${names[state.calDay]} ${day.n} de dezembro</b>
-        <button type="button" class="g-round" aria-label="Próxima semana">${ico("chev")}</button>
+        <button type="button" class="g-round" aria-label="Semana anterior" data-act="cal-week" data-d="-1">${ico("chevL")}</button>
+        <b aria-live="polite">${fmtDate(iso)}</b>
+        <button type="button" class="g-round" aria-label="Próxima semana" data-act="cal-week" data-d="1">${ico("chev")}</button>
       </div>
       <div class="g-week-row">
         <div class="g-week-days">
-          ${WEEK.map((d, i) => `<button type="button" data-on="${i === state.calDay}" aria-pressed="${i === state.calDay}" data-act="cal-day" data-i="${i}" style="--n:${i}">
-            <small>${d.d}</small><b>${d.n}</b><span>${Array.from({ length: d.dots }).map(() => "<i></i>").join("")}</span>
+          ${days.map((d) => `<button type="button" data-on="${d.i === state.calDay}" aria-pressed="${d.i === state.calDay}" data-act="cal-day" data-i="${d.i}">
+            <small>${d.d}</small><b>${d.n}</b><span>${Array.from({ length: Math.min(d.dots, 3) }).map(() => "<i></i>").join("")}</span>
           </button>`).join("")}
         </div>
       </div>
     </div>
-    ${ev.map((e) => `<button type="button" class="agenda-row g-rise"${e.chat ? ` data-act="write" data-id="${esc(e.chat)}"` : ""}>
-      <time>${e.t}</time>
-      ${e.img ? `<img class="thumb" alt="" src="${e.img}" style="width:65px;height:52px">` : evoPortrait({ face: e.face, pushName: e.who || e.contact, profilePicUrl: e.pic }, 44)}
-      <span><b>${esc(e.title)}</b><small>${esc(e.sub || e.contact || e.who || "")}</small></span>
-      <span title="${esc(e.who || e.contact || "")}" class="owner">${e.face && e.img ? face(e.face, 30) : evoPortrait({ face: e.face, pushName: e.who || e.contact, profilePicUrl: e.pic }, 30)}<span class="g-sr">${esc(e.who || e.contact || "")}</span></span>
+    ${ev.map((e) => `<button type="button" class="agenda-row"${e.chat ? ` data-act="write" data-id="${esc(e.chat)}"` : ""}>
+      <time>${esc(e.t)}</time>
+      ${evoPortrait({ face: e.face, pushName: e.who || e.contact || e.title, profilePicUrl: e.pic }, 44)}
+      <span><b>${esc(e.title)}</b><small>${esc(e.contact || e.sub || "")}</small></span>
     </button>`).join("")}
     ${ev.length ? "" : '<p class="empty">Nada marcado.</p>'}
     ${state.calForm ? `<form class="cal-add" data-act="add-cal">
-      <div class="g-field"><input name="time" placeholder=" " value="${esc(state.draft.calTime || "09:00")}" required><label>Horário</label></div>
+      <div class="g-field"><input type="date" name="date" value="${esc(state.draft.calDate || iso)}" required><label>Data</label></div>
+      <div class="g-field"><input name="time" type="time" placeholder=" " value="${esc(state.draft.calTime || "09:00")}" required><label>Horário</label></div>
       <div class="g-field"><input name="title" placeholder=" " value="${esc(state.draft.calTitle)}" required><label>O que é</label></div>
-      ${contactPicker("cal")}
+      ${peopleComboHTML("cal")}
       <div class="cal-add-acts">${btn("Marcar", "g-primary g-sm", 'data-act="add-cal"')}${btn("Cancelar", "g-quiet g-sm", 'data-act="cal-new"')}</div>
     </form>` : btn(`${ico("plus")}Marcar um horário`, "g-quiet g-md on-well", 'data-act="cal-new"')}
   </div>`;
 }
 
 function pageTasks() {
-  const groups = ["Hoje", "Esta semana", "Depois"];
+  const open = state.tasks.filter((t) => !t.on);
+  const done = state.tasks.filter((t) => t.on);
+  const todayN = open.filter((t) => (t.date || isoDay()) === isoDay()).length;
+  let groups;
+  if (state.taskBy === 2) {
+    const keys = [...new Set(open.map((t) => t.contact || "Sem contato"))];
+    groups = keys.map((k) => ({ name: k, items: open.filter((t) => (t.contact || "Sem contato") === k) }));
+  } else if (state.taskBy === 1) {
+    groups = [
+      { name: "Com contato", items: open.filter((t) => t.contact) },
+      { name: "Sem contato", items: open.filter((t) => !t.contact) },
+    ].filter((g) => g.items.length);
+  } else {
+    groups = ["Atrasadas", "Hoje", "Esta semana", "Depois"]
+      .map((name) => ({ name, items: open.filter((t) => taskBucket(t) === name) }))
+      .filter((g) => g.items.length);
+  }
   return `<header class="head"><div>
     <h1>Tarefas</h1>
-    <p>8 a fazer, 2 delas hoje.</p>
+    <p>${open.length ? `${open.length} a fazer${todayN ? `, ${todayN} hoje` : ""}.` : "Nada a fazer."}</p>
   </div>
   <div class="head-tools">
     <div role="radiogroup" aria-label="Agrupar por" class="g-seg">
@@ -1279,25 +1383,20 @@ function pageTasks() {
   </div></header>
   <form class="glass glass-light quick" data-act="add-task">${ico("plus")}
     <input aria-label="Nova tarefa" placeholder="Nova tarefa" name="task" value="${esc(state.draft.task)}">
-    <div role="radiogroup" aria-label="Quando" class="g-seg">
-      ${["Hoje", "Amanhã", "Depois"].map((n, i) => `<label data-on="${i === 0}"><input type="radio" name="when" value="${i}" ${i === 0 ? "checked" : ""}>${n}</label>`).join("")}
-    </div>
+    <div class="g-field"><input type="date" name="date" value="${esc(state.draft.taskDate || isoDay())}"><label>Data</label></div>
     ${btn("Adicionar", "g-primary g-sm", 'data-act="add-task"')}
-    ${contactPicker("task")}
+    ${peopleComboHTML("task")}
   </form>
-  <div class="task-groups" data-by="Dia">
-    ${groups.map((g, gi) => {
-      const items = TASKS.filter((t) => t.g === g);
-      return `<section class="glass glass-light g-card task-group g-rise" style="animation-delay:${gi * 50}ms">
-        <header class="task-head"><h2>${g}</h2><small class="g-tick">${items.length}</small></header>
-        <ul>${items.map((t) => `<li class="task">
-          <label class="g-check" data-strike="true"><input type="checkbox"><span class="g-box">${ico("check")}</span><span class="g-check-text">${esc(t.t)}${t.contact || t.sub ? `<small>${esc(t.contact ? t.contact + (t.sub ? " · " + t.sub : "") : t.sub)}</small>` : ""}</span></label>
-          <button type="button" class="due" data-late="false">${t.due}</button>
+  <div class="task-groups" data-by="${["Dia", "Canal", "Pessoa"][state.taskBy]}">
+    ${groups.length ? groups.map((g) => `<section class="glass glass-light g-card task-group">
+        <header class="task-head"><h2>${esc(g.name)}</h2><small class="g-tick">${g.items.length}</small></header>
+        <ul>${g.items.map((t) => `<li class="task">
+          <label class="g-check" data-strike="true"><input type="checkbox" ${t.on ? "checked" : ""} data-act="todo" data-id="${esc(t.id)}"><span class="g-box">${ico("check")}</span><span class="g-check-text">${esc(t.t)}${t.contact ? `<small>${esc(t.contact)}</small>` : ""}</span></label>
+          <button type="button" class="due" data-late="${taskBucket(t) === "Atrasadas"}">${esc(fmtShort(t.date || isoDay()))}</button>
         </li>`).join("")}</ul>
-      </section>`;
-    }).join("")}
+      </section>`).join("") : `<p class="empty">Nenhuma tarefa aberta.</p>`}
   </div>
-  <section class="done"><button type="button" aria-expanded="false">${ico("chev")}1 feita</button></section>`;
+  ${done.length ? `<section class="done"><p class="soft">${done.length} ${done.length === 1 ? "feita" : "feitas"}.</p></section>` : ""}`;
 }
 
 function contactSourceLine() {
@@ -1607,7 +1706,22 @@ function setTheme(dark) {
   paintScene();
 }
 
+function captureDraft(form) {
+  if (!form) return;
+  if (form.task && form.dataset.act === "add-todo") {
+    state.draft.todo = form.task.value;
+    if (form.date) state.draft.todoDate = form.date.value;
+  }
+  if (form.task && form.dataset.act === "add-task") {
+    state.draft.task = form.task.value;
+    if (form.date) state.draft.taskDate = form.date.value;
+  }
+  if (form.title) state.draft.calTitle = form.title.value;
+  if (form.time) state.draft.calTime = form.time.value;
+  if (form.dataset.act === "add-cal" && form.date) state.draft.calDate = form.date.value;
+}
 function onClick(e) {
+  if (!e.target.closest(".people-combo")) closePeopleMenus();
   const a = e.target.closest("a[href^='#']");
   if (a) {
     state.more = false;
@@ -1624,8 +1738,14 @@ function onClick(e) {
   if (act === "more-close") { state.more = false; render(); }
   if (act === "home") go("/");
   if (act === "fabric") { state.fabric = +el.dataset.i; render(); }
-  if (act === "tick") { state.dayDone[+el.dataset.i] = !state.dayDone[+el.dataset.i]; render(); }
-  if (act === "todo") { state.todos[+el.dataset.i].on = el.checked; }
+  if (act === "tick") {
+    const ev = state.events.find((x) => x.id === el.dataset.id);
+    if (ev) { ev.done = !ev.done; savePlan(); render(); }
+  }
+  if (act === "todo") {
+    const row = state.tasks.find((x) => x.id === el.dataset.id);
+    if (row) { row.on = el.checked; savePlan(); }
+  }
   if (act === "write") {
     const id = el.dataset.id;
     const t = findThread(id) || threads()[0];
@@ -1637,12 +1757,14 @@ function onClick(e) {
     } else go("/chat");
   }
   if (act === "cal-day") { state.calDay = +el.dataset.i; render(); }
+  if (act === "cal-week") {
+    state.calWeek += +el.dataset.d;
+    render();
+    return;
+  }
   if (act === "cal-new") {
     state.calForm = !state.calForm;
-    if (state.calForm && !state.link.cal) {
-      const top = suggestContacts(1)[0];
-      if (top) state.link.cal = top;
-    }
+    if (state.calForm) state.draft.calDate = state.draft.calDate || selectedDayISO();
     render();
     return;
   }
@@ -1656,12 +1778,19 @@ function onClick(e) {
     if (form) addTaskFromForm(form);
     return;
   }
+  if (act === "people-clear") {
+    const form = el.closest("form");
+    captureDraft(form);
+    delete state.link[el.dataset.kind];
+    render();
+    requestAnimationFrame(() => {
+      document.querySelector(`.people-combo[data-kind="${el.dataset.kind}"] input`)?.focus();
+    });
+    return;
+  }
   if (act === "link-contact") {
     const form = el.closest("form");
-    if (form?.task && form.dataset.act === "add-todo") state.draft.todo = form.task.value;
-    if (form?.task && form.dataset.act === "add-task") state.draft.task = form.task.value;
-    if (form?.title) state.draft.calTitle = form.title.value;
-    if (form?.time) state.draft.calTime = form.time.value;
+    captureDraft(form);
     const kind = el.dataset.kind;
     if (!kind) return;
     const id = el.dataset.id || "";
@@ -1864,14 +1993,7 @@ function onSubmit(e) {
   const form = e.target.closest("form[data-act]");
   if (!form) return;
   e.preventDefault();
-  if (form.dataset.act === "add-todo") {
-    const v = form.task.value.trim();
-    if (!v) return;
-    state.todos.push({ t: v, on: false, ...linkedFrom("todo") });
-    delete state.link.todo;
-    state.draft.todo = "";
-    render();
-  }
+  if (form.dataset.act === "add-todo") addTaskFromForm(form, "todo");
   if (form.dataset.act === "wa-send") {
     const v = form.msg.value.trim();
     if (!v) return;
@@ -1940,6 +2062,10 @@ function onInput(e) {
       placeSlides();
     }
   }
+  if (e.target.name === "peopleQ") {
+    openPeopleMenu(e.target.dataset.kind, e.target.value);
+    return;
+  }
   if (e.target.dataset.act === "search-contacts") {
     state.peopleQ = e.target.value;
     state.peoplePage = 1;
@@ -1998,12 +2124,16 @@ function boot() {
   try {
     loadEvoConfig();
     loadAgent();
+    loadPlan();
     paintScene();
     addEventListener("resize", () => { paintScene(); placeSlides(); });
     addEventListener("hashchange", render);
     document.addEventListener("click", onClick);
     document.addEventListener("submit", onSubmit);
     document.addEventListener("input", onInput);
+    document.addEventListener("focusin", (e) => {
+      if (e.target.name === "peopleQ") openPeopleMenu(e.target.dataset.kind, e.target.value);
+    });
     document.addEventListener("keydown", (e) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
