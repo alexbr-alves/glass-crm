@@ -35,6 +35,10 @@ const state = {
   ],
   extraTodos: [],
   calDay: 6,
+  calForm: false,
+  calExtra: {},
+  link: {},
+  draft: { todo: "", task: "", calTitle: "", calTime: "09:00" },
   taskBy: 0,
   more: false,
   peopleQ: "",
@@ -72,8 +76,11 @@ const state = {
     instructions: "Você atende o Studio de Cássio, clínica de veterinária e nutrição animal na Bahia (Salvador e região), em português do Brasil. Fale curto e claro. Ajude com consultas, dietas, ração terapêutica e retorno clínico. Não diagnostica nem prescreve.",
     handoff: true,
     hours: 0,
+    ignore: [],
     rules: [
       { on: true, title: "Idioma", body: "Falar só em português do Brasil. Sem inglês, sem giria de outro país." },
+      { on: true, title: "Escopo", body: "Atender só veterinária e nutrição animal do Studio de Cássio, na Bahia. Tutor novo entra; não existe lista branca de contato." },
+      { on: true, title: "Fora do assunto", body: "Política, outro negócio, diagnóstico humano, pedido fora da clínica: recusar em uma frase e voltar ao pet. Sem lista rígida de tópicos." },
       { on: true, title: "Verdade", body: "Não inventar dose, diagnóstico, ração, prazo ou disponibilidade. Se não souber, dizer que o Vinícius confirma." },
       { on: true, title: "Humano", body: "Se a pessoa pedir o veterinário, reclamar, tiver emergência ou quiser fechar um plano nutricional, passar na hora para o Vinícius." },
       { on: true, title: "Emergência", body: "Convulsão, sangramento, animal que não come, falta de ar ou trauma: pedir para ir à clínica agora e passar para o Vinícius." },
@@ -301,11 +308,12 @@ function loadEvoConfig() {
 function loadAgent() {
   try {
     const raw = localStorage.glass_agent;
-    if (!raw) return;
+    if (raw) {
     const cfg = JSON.parse(raw);
-    if (cfg.domain !== "vet") return;
+    if (cfg.domain === "vet") {
     const rules = Array.isArray(cfg.rules) && cfg.rules.length ? cfg.rules : state.agent.rules;
-    state.agent = { ...state.agent, ...cfg, rules };
+    const ignore = Array.isArray(cfg.ignore) ? cfg.ignore : [];
+    state.agent = { ...state.agent, ...cfg, rules, ignore };
     if (state.agent.name === "Vita" || state.agent.name === "Oda") state.agent.name = "Jairzinho";
     if (/Clínica Vita/.test(state.agent.greeting || "") || state.agent.greeting === "Oi, aqui é o Jairzinho, do Studio de Cássio. Como posso te ajudar hoje?") {
       state.agent.greeting = "Oi, aqui é o Jairzinho, do Studio de Cássio, na Bahia. Como posso te ajudar hoje?";
@@ -314,10 +322,138 @@ function loadAgent() {
       state.agent.instructions = state.agent.instructions.replace(/a Clínica Vita/g, "o Studio de Cássio").replace(/Clínica Vita/g, "Studio de Cássio");
     }
     if (state.agent.role === "Atendente da clínica") state.agent.role = "Atendente do studio";
+    }
+    }
   } catch {}
+  ensureAgentScopeRules();
 }
 function saveAgent() {
   try { localStorage.glass_agent = JSON.stringify(state.agent); } catch {}
+}
+function ensureAgentScopeRules() {
+  const extra = [
+    { title: "Escopo", body: "Atender só veterinária e nutrição animal do Studio de Cássio, na Bahia. Tutor novo entra; não existe lista branca de contato." },
+    { title: "Fora do assunto", body: "Política, outro negócio, diagnóstico humano, pedido fora da clínica: recusar em uma frase e voltar ao pet. Sem lista rígida de tópicos." },
+  ];
+  const rules = state.agent.rules || (state.agent.rules = []);
+  extra.forEach((r, i) => {
+    if (rules.some((x) => x.title === r.title)) return;
+    rules.splice(Math.min(1 + i, rules.length), 0, { on: true, ...r });
+  });
+  if (!Array.isArray(state.agent.ignore)) state.agent.ignore = [];
+}
+function ignoreKey(raw) {
+  const s = String(raw || "").trim();
+  if (!s) return "";
+  if (s.includes("@")) return s.toLowerCase();
+  const n = s.replace(/\D/g, "");
+  return n;
+}
+function ignoreIndex(jid, extra = {}) {
+  const keys = [jid, extra.pnJid, extra.lid, extra.remoteJid, extra.jid].map(ignoreKey).filter(Boolean);
+  const digits = keys.map((k) => k.split("@")[0].replace(/\D/g, "")).filter(Boolean);
+  return (state.agent.ignore || []).findIndex((row) => {
+    const k = ignoreKey(row.jid);
+    if (!k) return false;
+    if (keys.includes(k)) return true;
+    const d = k.split("@")[0].replace(/\D/g, "");
+    return d && digits.includes(d);
+  });
+}
+function isIgnoredJid(jid, extra = {}) {
+  return ignoreIndex(jid, extra) >= 0;
+}
+function isGroupJid(jid) {
+  return /@g\.us$/i.test(String(jid || ""));
+}
+function agentMuted(t) {
+  if (!t) return false;
+  if (isGroupJid(t.jid)) return true;
+  return isIgnoredJid(t.jid, t);
+}
+function ignoreLabel(row) {
+  return row.name || jidToPhone(row.jid) || row.jid;
+}
+function suggestContacts(n = 6) {
+  const seen = new Set();
+  const out = [];
+  for (const t of sortedThreads()) {
+    if (!t?.id || seen.has(t.id) || isGroupJid(t.jid)) continue;
+    seen.add(t.id);
+    out.push({ id: t.id, jid: t.jid || "", name: t.name, face: t.face || "", pic: t.pic || "" });
+    if (out.length >= n) break;
+  }
+  return out;
+}
+function contactPicker(kind) {
+  const picks = suggestContacts(6);
+  const stored = state.link[kind];
+  const sel = stored === undefined ? picks[0] : stored;
+  const shown = [...picks];
+  if (sel?.id && !shown.some((c) => c.id === sel.id)) shown.unshift(sel);
+  return `<div class="link-picks">
+    <small>Associar a um contato <span>(sugestão do topo do chat)</span></small>
+    <div class="link-chips">
+      ${shown.map((c) => `<button type="button" class="link-chip" data-on="${sel?.id === c.id}" data-act="link-contact" data-kind="${kind}" data-id="${esc(c.id)}" data-jid="${esc(c.jid || "")}" data-name="${esc(c.name)}" data-face="${esc(c.face || "")}" data-pic="${esc(c.pic || "")}">${esc((c.name || "").split(" ")[0] || "Contato")}</button>`).join("")}
+      <button type="button" class="link-chip link-chip-none" data-on="${!sel}" data-act="link-contact" data-kind="${kind}" data-id="">Sem contato</button>
+    </div>
+  </div>`;
+}
+function linkedFrom(kind) {
+  const stored = state.link[kind];
+  const c = stored === undefined ? suggestContacts(1)[0] : stored;
+  if (!c?.id) return {};
+  return { contact: c.name, contactId: c.id, jid: c.jid || "", face: c.face || "", pic: c.pic || "" };
+}
+function addTaskFromForm(form) {
+  if (!form) return;
+  const v = form.task.value.trim();
+  if (!v) return;
+  const i = [...form.querySelectorAll("[name=when]")].findIndex((r) => r.checked);
+  const due = ["Hoje", "Amanhã", "Depois"][i] || "Hoje";
+  const g = i === 2 ? "Depois" : i === 1 ? "Esta semana" : "Hoje";
+  const linked = linkedFrom("task");
+  TASKS.unshift({
+    t: v,
+    sub: linked.contact ? "Chat" : "",
+    who: "Vinícius",
+    face: linked.face || "vinicius",
+    due,
+    g,
+    ...linked,
+  });
+  delete state.link.task;
+  state.draft.task = "";
+  render();
+}
+function addCalFromForm(form) {
+  if (!form) return;
+  const title = (form.title?.value || "").trim();
+  const time = (form.time?.value || "").trim() || "09:00";
+  if (!title) return;
+  const linked = linkedFrom("cal");
+  const day = state.calDay;
+  if (!state.calExtra[day]) state.calExtra[day] = [];
+  state.calExtra[day].push({
+    t: time,
+    title,
+    sub: linked.contact || "Studio",
+    who: linked.contact || "Vinícius",
+    contact: linked.contact || "",
+    chat: linked.contactId || "",
+    jid: linked.jid || "",
+    face: linked.face || "",
+    pic: linked.pic || "",
+  });
+  state.calForm = false;
+  delete state.link.cal;
+  state.draft.calTitle = "";
+  state.draft.calTime = "09:00";
+  toast("Horário marcado.");
+  render();
+}
+function dayEvents() {
+  return [...(CAL_EVENTS[state.calDay] || []), ...(state.calExtra[state.calDay] || [])];
 }
 function saveEvoConfig() {
   try {
@@ -949,7 +1085,7 @@ function tools() {
 
 function pageToday() {
   const waiting = threads().filter((t) => t.status === "humano" || t.unread);
-  const ev = CAL_EVENTS[state.calDay] || [];
+  const ev = dayEvents();
   const rulesOn = (state.agent.rules || []).filter((r) => r.on).length;
   return `<header class="head home-head">
     <h1>${greet()}, Vinícius</h1>
@@ -991,10 +1127,13 @@ function pageToday() {
         ${state.todos.map((x, i) => `<label class="g-check" data-strike="true">
           <input type="checkbox" ${x.on ? "checked" : ""} data-act="todo" data-i="${i}">
           <span class="g-box">${ico("check")}</span>
-          <span class="g-check-text">${esc(x.t)}</span>
+          <span class="g-check-text">${esc(x.t)}${x.contact ? `<small>${esc(x.contact)}</small>` : ""}</span>
         </label>`).join("")}
       </div>
-      <form class="todo-add" data-act="add-todo">${ico("plus")}<input aria-label="Adicionar uma tarefa" placeholder="Adicionar uma tarefa" name="task"></form>
+      <form class="todo-add" data-act="add-todo">
+        <div class="todo-add-row">${ico("plus")}<input aria-label="Adicionar uma tarefa" placeholder="Adicionar uma tarefa" name="task" value="${esc(state.draft.todo)}"></div>
+        ${contactPicker("todo")}
+      </form>
     </section>
   </div>`;
 }
@@ -1045,7 +1184,7 @@ function pageWhatsApp() {
         ${evoPortrait({ face: t.face, profilePicUrl: t.pic, pushName: t.name }, 48)}
         <span><b>${esc(t.name)}</b><small>${esc(t.preview)}</small></span>
         <span class="thread-end"><small>${esc(t.when)}</small>
-          ${t.unreadCount ? unreadBadge(t.unreadCount) : `<i class="wa-pill" data-kind="agente">lida</i>`}
+          ${agentMuted(t) ? `<i class="wa-pill" data-kind="humano">silêncio</i>` : t.unreadCount ? unreadBadge(t.unreadCount) : `<i class="wa-pill" data-kind="agente">lida</i>`}
         </span>
       </button>`).join("") : empty}
       ${pager}
@@ -1070,6 +1209,7 @@ function pageWhatsApp() {
         <span>Assumir</span>
         <input type="checkbox" class="g-switch" data-act="wa-human" ${state.wa.human || open.status === "humano" ? "checked" : ""} aria-label="Assumir conversa">
       </label>
+      <button type="button" class="chat-bool" data-act="agent-ignore-toggle" data-jid="${esc(open.jid)}" data-name="${esc(open.name)}">${agentMuted(open) ? "O bot volta" : "Não responder"}</button>
     </div>
     <div class="glass chat chat-full">
       <ul class="bubbles">${open.msgsLoading ? "<li><p>Carregando mensagens…</p></li>" : (open.msgs || []).length ? open.msgs.map((m) => {
@@ -1081,19 +1221,19 @@ function pageWhatsApp() {
         <div class="hints">
           ${["Enviar dieta", "Agendar consulta", "Passar plano"].map((h) => `<button type="button" data-act="wa-hint" data-t="${h}">${h}</button>`).join("")}
         </div>
-        <footer><form data-act="wa-send" data-id="${open.id}">${ico("plus")}<input placeholder="${state.wa.human || !live || !state.agent.on ? "Escrever no WhatsApp" : esc(state.agent.name) + " está respondendo…"}" name="msg" autocomplete="off">${btn("Enviar", "g-primary g-sm")}</form></footer>
+        <footer><form data-act="wa-send" data-id="${open.id}">${ico("plus")}<input placeholder="${agentMuted(open) ? "O bot não responde este contato" : state.wa.human || !live || !state.agent.on ? "Escrever no WhatsApp" : esc(state.agent.name) + " está respondendo…"}" name="msg" autocomplete="off">${btn("Enviar", "g-primary g-sm")}</form></footer>
       </div>
     </div>
   </div>`;
 }
 
 function pageCalendar() {
-  const ev = CAL_EVENTS[state.calDay] || [];
+  const ev = dayEvents();
   const day = WEEK[state.calDay];
   const names = ["Segunda","Terça","Quarta","Quinta","Sexta","Sábado","Domingo"];
   return `<header class="head"><div>
     <h1>Agenda</h1>
-    <p>7 horários nesta semana.</p>
+    <p>${ev.length} ${ev.length === 1 ? "horário" : "horários"} neste dia.</p>
   </div></header>
   <div class="agenda">
     <div class="g-x g-week" role="group" aria-label="Dia">
@@ -1110,14 +1250,19 @@ function pageCalendar() {
         </div>
       </div>
     </div>
-    ${ev.map((e) => `<button type="button" class="agenda-row g-rise">
+    ${ev.map((e) => `<button type="button" class="agenda-row g-rise"${e.chat ? ` data-act="write" data-id="${esc(e.chat)}"` : ""}>
       <time>${e.t}</time>
-      <img class="thumb" alt="" src="${e.img}" style="width:65px;height:52px">
-      <span><b>${e.title}</b><small>${e.sub}</small></span>
-      <span title="${e.who}" class="owner">${face(e.face, 30)}<span class="g-sr">${e.who}</span></span>
+      ${e.img ? `<img class="thumb" alt="" src="${e.img}" style="width:65px;height:52px">` : evoPortrait({ face: e.face, pushName: e.who || e.contact, profilePicUrl: e.pic }, 44)}
+      <span><b>${esc(e.title)}</b><small>${esc(e.sub || e.contact || e.who || "")}</small></span>
+      <span title="${esc(e.who || e.contact || "")}" class="owner">${e.face && e.img ? face(e.face, 30) : evoPortrait({ face: e.face, pushName: e.who || e.contact, profilePicUrl: e.pic }, 30)}<span class="g-sr">${esc(e.who || e.contact || "")}</span></span>
     </button>`).join("")}
     ${ev.length ? "" : '<p class="empty">Nada marcado.</p>'}
-    ${btn(`${ico("plus")}Marcar um horário`, "g-quiet g-md on-well")}
+    ${state.calForm ? `<form class="cal-add" data-act="add-cal">
+      <div class="g-field"><input name="time" placeholder=" " value="${esc(state.draft.calTime || "09:00")}" required><label>Horário</label></div>
+      <div class="g-field"><input name="title" placeholder=" " value="${esc(state.draft.calTitle)}" required><label>O que é</label></div>
+      ${contactPicker("cal")}
+      <div class="cal-add-acts">${btn("Marcar", "g-primary g-sm", 'data-act="add-cal"')}${btn("Cancelar", "g-quiet g-sm", 'data-act="cal-new"')}</div>
+    </form>` : btn(`${ico("plus")}Marcar um horário`, "g-quiet g-md on-well", 'data-act="cal-new"')}
   </div>`;
 }
 
@@ -1133,11 +1278,12 @@ function pageTasks() {
     </div>
   </div></header>
   <form class="glass glass-light quick" data-act="add-task">${ico("plus")}
-    <input aria-label="Nova tarefa" placeholder="Nova tarefa" name="task">
+    <input aria-label="Nova tarefa" placeholder="Nova tarefa" name="task" value="${esc(state.draft.task)}">
     <div role="radiogroup" aria-label="Quando" class="g-seg">
-      ${["Hoje", "Amanhã", "Depois"].map((n, i) => `<label data-on="${i === 0}"><input type="radio" name="when" ${i === 0 ? "checked" : ""}>${n}</label>`).join("")}
+      ${["Hoje", "Amanhã", "Depois"].map((n, i) => `<label data-on="${i === 0}"><input type="radio" name="when" value="${i}" ${i === 0 ? "checked" : ""}>${n}</label>`).join("")}
     </div>
-    ${btn("Adicionar", "g-primary g-sm", "disabled")}
+    ${btn("Adicionar", "g-primary g-sm", 'data-act="add-task"')}
+    ${contactPicker("task")}
   </form>
   <div class="task-groups" data-by="Dia">
     ${groups.map((g, gi) => {
@@ -1145,7 +1291,7 @@ function pageTasks() {
       return `<section class="glass glass-light g-card task-group g-rise" style="animation-delay:${gi * 50}ms">
         <header class="task-head"><h2>${g}</h2><small class="g-tick">${items.length}</small></header>
         <ul>${items.map((t) => `<li class="task">
-          <label class="g-check" data-strike="true"><input type="checkbox"><span class="g-box">${ico("check")}</span><span class="g-check-text">${t.t}${t.sub ? `<small>${t.sub}</small>` : ""}</span></label>
+          <label class="g-check" data-strike="true"><input type="checkbox"><span class="g-box">${ico("check")}</span><span class="g-check-text">${esc(t.t)}${t.contact || t.sub ? `<small>${esc(t.contact ? t.contact + (t.sub ? " · " + t.sub : "") : t.sub)}</small>` : ""}</span></label>
           <button type="button" class="due" data-late="false">${t.due}</button>
         </li>`).join("")}</ul>
       </section>`;
@@ -1257,6 +1403,24 @@ function pageAgent() {
           <input type="checkbox" class="g-switch" name="handoff" ${a.handoff ? "checked" : ""}>
         </label>
         ${btn("Salvar agente", "g-primary g-sm")}
+      </form>
+    </section>
+    <section class="glass glass-light g-card rules-card">
+      <header class="g-card-top">
+        <div>
+          <h3>Quem o bot não responde</h3>
+          <p class="soft">Lista preta curta: spam, equipe, cliente bloqueado. Não há lista branca — tutor novo entra. Grupos o bot ignora sozinho.</p>
+        </div>
+        <small class="g-tick">${(a.ignore || []).length}</small>
+      </header>
+      ${(a.ignore || []).length ? `<ul class="ignore-list">${(a.ignore || []).map((row, i) => `<li class="ignore-row">
+        <span><b>${esc(ignoreLabel(row))}</b><small>${esc(row.note || row.jid)}</small></span>
+        <button type="button" class="g-round" aria-label="Tirar da lista preta" data-act="agent-ignore-del" data-i="${i}">${ico("plus")}</button>
+      </li>`).join("")}</ul>` : `<p class="empty">Ninguém na lista preta. O Jairzinho atende qualquer tutor.</p>`}
+      <form class="rule-add" data-act="agent-ignore-add">
+        <div class="g-field"><input name="who" placeholder=" " required><label>Número ou JID</label></div>
+        <div class="g-field"><input name="note" placeholder=" "><label>Por quê (opcional)</label></div>
+        ${btn(`${ico("plus")}Colocar na lista preta`, "g-quiet g-sm on-well", 'data-act="agent-ignore-add"')}
       </form>
     </section>
     <section class="glass glass-light g-card rules-card">
@@ -1473,6 +1637,44 @@ function onClick(e) {
     } else go("/chat");
   }
   if (act === "cal-day") { state.calDay = +el.dataset.i; render(); }
+  if (act === "cal-new") {
+    state.calForm = !state.calForm;
+    if (state.calForm && !state.link.cal) {
+      const top = suggestContacts(1)[0];
+      if (top) state.link.cal = top;
+    }
+    render();
+    return;
+  }
+  if (act === "add-cal") {
+    const form = el.closest("form");
+    if (form) addCalFromForm(form);
+    return;
+  }
+  if (act === "add-task") {
+    const form = el.closest("form");
+    if (form) addTaskFromForm(form);
+    return;
+  }
+  if (act === "link-contact") {
+    const form = el.closest("form");
+    if (form?.task && form.dataset.act === "add-todo") state.draft.todo = form.task.value;
+    if (form?.task && form.dataset.act === "add-task") state.draft.task = form.task.value;
+    if (form?.title) state.draft.calTitle = form.title.value;
+    if (form?.time) state.draft.calTime = form.time.value;
+    const kind = el.dataset.kind;
+    if (!kind) return;
+    const id = el.dataset.id || "";
+    state.link[kind] = id ? {
+      id,
+      jid: el.dataset.jid || "",
+      name: el.dataset.name || "",
+      face: el.dataset.face || "",
+      pic: el.dataset.pic || "",
+    } : null;
+    render();
+    return;
+  }
   if (act === "task-by") { state.taskBy = +el.dataset.i; render(); }
   if (act === "search") toast("A busca está pronta. Experimente ⌘K.");
   if (act === "agent-toggle") {
@@ -1490,6 +1692,33 @@ function onClick(e) {
     saveAgent();
     toast("Regra fora do manual.");
     render();
+  }
+  if (act === "agent-ignore-add") {
+    const form = el.closest("form");
+    if (form) addIgnoreFromForm(form);
+    return;
+  }
+  if (act === "agent-ignore-del") {
+    state.agent.ignore.splice(+el.dataset.i, 1);
+    saveAgent();
+    toast("Fora da lista preta. O bot pode responder de novo.");
+    render();
+    return;
+  }
+  if (act === "agent-ignore-toggle") {
+    const jid = el.dataset.jid;
+    if (!jid) return;
+    const i = ignoreIndex(jid);
+    if (i >= 0) {
+      state.agent.ignore.splice(i, 1);
+      toast("O bot volta a atender este contato.");
+    } else {
+      state.agent.ignore.push({ jid, name: el.dataset.name || "", note: "Pelo chat" });
+      toast("O bot não responde este contato.");
+    }
+    saveAgent();
+    render();
+    return;
   }
   if (act === "wa-toggle") {
     const box = el.matches("input") ? el : el.querySelector("input");
@@ -1638,7 +1867,9 @@ function onSubmit(e) {
   if (form.dataset.act === "add-todo") {
     const v = form.task.value.trim();
     if (!v) return;
-    state.todos.push({ t: v, on: false });
+    state.todos.push({ t: v, on: false, ...linkedFrom("todo") });
+    delete state.link.todo;
+    state.draft.todo = "";
     render();
   }
   if (form.dataset.act === "wa-send") {
@@ -1653,12 +1884,8 @@ function onSubmit(e) {
     state.wa.stick = true;
     render();
   }
-  if (form.dataset.act === "add-task") {
-    const v = form.task.value.trim();
-    if (!v) return;
-    TASKS.unshift({ t: v, sub: "", who: "Vinícius", face: "vinicius", due: "Hoje", g: "Hoje" });
-    render();
-  }
+  if (form.dataset.act === "add-task") addTaskFromForm(form);
+  if (form.dataset.act === "add-cal") addCalFromForm(form);
   if (form.dataset.act === "evo-save") {
     saveEvoForm(form);
   }
@@ -1684,6 +1911,24 @@ function onSubmit(e) {
     toast("Regra no manual.");
     render();
   }
+  if (form.dataset.act === "agent-ignore-add") addIgnoreFromForm(form);
+}
+function addIgnoreFromForm(form) {
+  if (!form) return;
+  const who = (form.who?.value || "").trim();
+  const note = (form.note?.value || "").trim();
+  const jid = who.includes("@") ? who : (who.replace(/\D/g, "") || who);
+  if (!jid) return;
+  if (isIgnoredJid(jid, { jid })) {
+    toast("Já está na lista preta.", "bad");
+    return;
+  }
+  const digits = jid.replace(/\D/g, "");
+  const c = findPerson(jid) || peopleList().find((x) => ignoreKey(x.remoteJid) === ignoreKey(jid) || jidDigits(x.remoteJid) === digits);
+  state.agent.ignore.push({ jid: c?.remoteJid || jid, name: c?.pushName || "", note });
+  saveAgent();
+  toast("Na lista preta. O bot não responde.");
+  render();
 }
 
 function onInput(e) {
