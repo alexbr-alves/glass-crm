@@ -1,0 +1,25 @@
+{
+  "functions": {
+    "api/contacts.js": {
+      "maxDuration": 30
+    },
+    "api/picture.js": {
+      "maxDuration": 20
+    },
+    "api/chats.js": {
+      "maxDuration": 30
+    },
+    "api/messages.js": {
+      "maxDuration": 30
+    },
+    "api/photo.js": {
+      "maxDuration": 15
+    },
+    "api/media.js": {
+      "maxDuration": 30
+    },
+    "api/transcribe.js": {
+      "maxDuration": 60
+    }
+  }
+}

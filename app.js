@@ -19,6 +19,8 @@ const I = {
   lock: "M7 10.500h10a1.500 1.500 0 0 1 1.500 1.500v6a1.500 1.500 0 0 1-1.500 1.500H7A1.500 1.500 0 0 1 5.500 18v-6A1.500 1.500 0 0 1 7 10.500ZM8.500 10.500V8a3.500 3.500 0 0 1 7 0v2.500",
   wa: "M12 4.5A7.5 7.5 0 0 0 5.6 16.2L4.5 19.5l3.4-1A7.5 7.5 0 1 0 12 4.5ZM9.2 9.2c.2-.5.5-.5.7-.5h.5c.2 0 .4.1.5.4l.6 1.5c.1.2 0 .4-.2.6l-.3.3c-.1.2-.1.4.1.6.4.6 1 1.2 1.6 1.6.6.5 1.2.9 1.8 1.1.2.1.4 0 .6-.1l.4-.4c.2-.1.4-.1.6 0l1.4.8c.3.1.4.3.4.5v.5c0 .2-.1.5-.4.7-.3.3-.8.5-1.2.5h-.4c-1.6-.2-3.1-1-4.4-2.1-1.2-1.1-2-2.6-2.4-4.1-.1-.4 0-.8.3-1.2Z",
   agent: "M11.2 4.2 12.5 9.4 17.8 10.8 12.5 12.2 11.2 17.4 9.9 12.2 4.6 10.8 9.9 9.4Z M18.4 4.4 19 6.2 20.8 6.8 19 7.4 18.4 9.2 17.8 7.4 16 6.8 17.8 6.2Z M6.6 16.2 7.1 17.6 8.5 18.1 7.1 18.6 6.6 20 6.1 18.6 4.7 18.1 6.1 17.6Z",
+  play: "M8.4 5.6v12.8L19.2 12Z",
+  pause: "M7.4 6h3.4v12H7.4Zm5.8 0h3.4v12h-3.4Z",
 };
 
 const state = {
@@ -36,20 +38,29 @@ const state = {
   taskBy: 0,
   more: false,
   peopleQ: "",
+  peoplePage: 1,
   wa: {
     on: true,
     chat: "ines",
     human: false,
+    stick: true,
+    listPage: 1,
     started: Date.now() - 1000 * 60 * 64,
   },
   evo: {
     url: "",
     instance: "",
     key: "",
+    openai: "",
     loading: false,
     error: "",
     live: false,
     contacts: [],
+    via: "",
+    connection: "",
+    threads: [],
+    chatsLoading: false,
+    chatsError: "",
   },
   agent: {
     on: true,
@@ -111,20 +122,6 @@ const CAL_EVENTS = {
   ],
 };
 
-const DEMO_EVO_CONTACTS = [
-  { remoteJid: "5571988124401@s.whatsapp.net", pushName: "Lúcia Souza", face: "maya", isGroup: false, isWAContact: true, isMyContact: true, instance: "studio-cassio" },
-  { remoteJid: "5571976402218@s.whatsapp.net", pushName: "Marcos Oliveira", face: "marco", isGroup: false, isWAContact: true, isMyContact: true, instance: "studio-cassio" },
-  { remoteJid: "5573991027744@s.whatsapp.net", pushName: "Francisco Andrade", face: "frank", isGroup: false, isWAContact: true, isMyContact: true, instance: "studio-cassio" },
-  { remoteJid: "5571984550190@s.whatsapp.net", pushName: "Juliana Costa", face: "yuna", isGroup: false, isWAContact: true, isMyContact: true, instance: "studio-cassio" },
-  { remoteJid: "5571967023310@s.whatsapp.net", pushName: "Jaqueline Ribeiro", face: "zola", isGroup: false, isWAContact: true, isMyContact: false, instance: "studio-cassio" },
-  { remoteJid: "5571912048890@s.whatsapp.net", pushName: "André Pereira", face: "arjun", isGroup: false, isWAContact: true, isMyContact: true, instance: "studio-cassio" },
-  { remoteJid: "5575940182266@s.whatsapp.net", pushName: "Rosa Almeida", face: "rosa", isGroup: false, isWAContact: true, isMyContact: true, instance: "studio-cassio" },
-  { remoteJid: "5571993304412@s.whatsapp.net", pushName: "José Nascimento", face: "viktor", isGroup: false, isWAContact: true, isMyContact: true, instance: "studio-cassio" },
-  { remoteJid: "5577988770012@s.whatsapp.net", pushName: "Samuel Lima", face: "sami", isGroup: false, isWAContact: true, isMyContact: true, instance: "studio-cassio" },
-  { remoteJid: "5574987711334@s.whatsapp.net", pushName: "Nádia Ferreira", face: "nadia", isGroup: false, isWAContact: true, isMyContact: false, instance: "studio-cassio" },
-  { remoteJid: "5571933447788@s.whatsapp.net", pushName: "Carla Mendes", face: "carla", isGroup: false, isWAContact: true, isMyContact: true, instance: "studio-cassio" },
-];
-
 const WA = [
   { id: "ines", jid: "5571988124401@s.whatsapp.net", name: "Lúcia Souza", face: "maya", phone: "+55 71 98812-4401", status: "agente", unread: true, when: "agora",
     preview: "Agente: Posso te mandar o cardápio renal da Luna.",
@@ -159,17 +156,20 @@ function esc(s) {
   return String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 }
 function jidDigits(jid) {
-  return String(jid || "").split("@")[0].replace(/\D/g, "");
+  return String(jid || "").split("@")[0].split(":")[0].replace(/\D/g, "");
 }
 function jidToPhone(jid) {
-  const n = jidDigits(jid);
-  if (n.startsWith("55") && n.length >= 12) {
+  const raw = String(jid || "").trim();
+  if (!raw || /@lid$/i.test(raw) || /@g\.us$/i.test(raw)) return "";
+  const n = jidDigits(raw);
+  if (n.startsWith("55") && (n.length === 12 || n.length === 13)) {
     const ddd = n.slice(2, 4);
     const rest = n.slice(4);
     if (rest.length === 9) return `+55 ${ddd} ${rest.slice(0, 5)}-${rest.slice(5)}`;
     return `+55 ${ddd} ${rest.slice(0, 4)}-${rest.slice(4)}`;
   }
-  return n ? `+${n}` : "";
+  if (n.length >= 10 && n.length <= 13) return `+${n}`;
+  return "";
 }
 function contactSlug(c) {
   const n = (c.pushName || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").split(/\s+/)[0];
@@ -188,15 +188,104 @@ function normalizeEvoContact(raw, i = 0) {
     isWAContact: raw.isWAContact !== false,
     isMyContact: !!raw.isMyContact,
     instance: raw.instance || raw.instanceName || state.evo.instance || "",
-    phone: jidToPhone(remoteJid),
+    phone: raw.phone || jidToPhone(raw.pnJid || remoteJid),
+    pnJid: raw.pnJid || "",
+    lid: raw.lid || (/@lid$/i.test(remoteJid) ? remoteJid : ""),
     slug: raw.slug || contactSlug({ pushName, remoteJid }),
   };
 }
-function evoPortrait(c, s) {
-  if (c.profilePicUrl) return `<img class="face" alt="" src="${esc(c.profilePicUrl)}" style="width:${s}px;height:${s}px">`;
-  if (c.face) return face(c.face, s);
-  const letter = (c.pushName || "?").trim().charAt(0).toUpperCase();
-  return `<span class="face" style="width:${s}px;height:${s}px;font-size:${(s * 0.36).toFixed(2)}px">${esc(letter)}</span>`;
+function evoPhotoSrc(src, bust) {
+  if (!src) return "";
+  if (/^(img\/|data:|blob:)/.test(src)) return src;
+  if (src.startsWith("/") && !src.startsWith("//") && !src.startsWith("/api/photo")) return src;
+  const base = src.startsWith("/api/photo") ? src : `/api/photo?src=${encodeURIComponent(src)}`;
+  if (!bust) return base;
+  return `${base}${base.includes("?") ? "&" : "?"}v=${encodeURIComponent(bust)}`;
+}
+function evoPortrait(c, s, opts = {}) {
+  const raw = c?.profilePicUrl || c?.pic || "";
+  const letter = (c?.pushName || c?.name || "?").trim().charAt(0).toUpperCase() || "?";
+  const fallback = `<span class="face" style="width:${s}px;height:${s}px;font-size:${(s * 0.36).toFixed(2)}px">${esc(letter)}</span>`;
+  let html = raw
+    ? `<img class="face" alt="" src="${esc(evoPhotoSrc(raw, c?.picKey))}" referrerpolicy="no-referrer" style="width:${s}px;height:${s}px;object-fit:cover" data-fb="${esc(fallback)}" onerror="this.outerHTML=this.dataset.fb">`
+    : (c?.face ? face(c.face, s) : fallback);
+  const jid = opts.jid || c?.remoteJid || c?.jid || "";
+  if (opts.retry && jid && evoConfigured()) {
+    html = `<button type="button" class="face-btn" data-act="evo-pic" data-jid="${esc(jid)}" title="Buscar foto de novo" aria-label="Buscar foto de novo">${html}</button>`;
+  }
+  return html;
+}
+function unreadTotal() {
+  return threads().reduce((n, t) => n + (Number(t.unreadCount) || 0), 0);
+}
+function unreadBadge(n) {
+  const count = Number(n) || 0;
+  if (count < 1) return "";
+  const label = count > 99 ? "99+" : String(count);
+  return `<i class="wa-unread" aria-label="${label} não lidas">${esc(label)}</i>`;
+}
+let picJob = 0;
+async function pullPortrait(jid) {
+  try {
+    const res = await fetch("/api/picture", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        url: state.evo.url,
+        instance: state.evo.instance,
+        key: state.evo.key,
+        number: jid,
+      }),
+    });
+    const data = await res.json().catch(() => ({}));
+    const pic = data.profilePicUrl || "";
+    if (!pic) return false;
+    const key = Date.now();
+    const c = peopleList().find((x) => x.remoteJid === jid);
+    if (c) { c.profilePicUrl = pic; c.picKey = key; }
+    const t = threads().find((x) => x.jid === jid);
+    if (t) { t.pic = pic; t.picKey = key; }
+    return true;
+  } catch {
+    return false;
+  }
+}
+async function fillMissingPortraits() {
+  if (!evoConfigured()) return;
+  const job = ++picJob;
+  const seen = new Set();
+  const missing = [];
+  for (const c of peopleList()) {
+    if (c.profilePicUrl || !c.remoteJid || seen.has(c.remoteJid)) continue;
+    seen.add(c.remoteJid);
+    missing.push(c.remoteJid);
+  }
+  for (const t of threads()) {
+    if (t.pic || !t.jid || seen.has(t.jid)) continue;
+    seen.add(t.jid);
+    missing.push(t.jid);
+  }
+  for (let i = 0; i < missing.length && i < 40; i += 4) {
+    if (job !== picJob) return;
+    await Promise.all(missing.slice(i, i + 4).map((jid) => pullPortrait(jid)));
+    if (job !== picJob) return;
+    render();
+  }
+}
+function applyContactToThread(t, c) {
+  if (!t || !c) return t;
+  if (c.pushName) t.name = c.pushName;
+  if (c.profilePicUrl) t.pic = c.profilePicUrl;
+  if (c.face) t.face = c.face;
+  if (c.phone) t.phone = c.phone;
+  if (c.pnJid) t.pnJid = c.pnJid;
+  if (c.lid) t.lid = c.lid;
+  t.jid = c.remoteJid || t.jid;
+  return t;
+}
+async function ensureThreadPic(t) {
+  if (!t || t.pic || !evoConfigured()) return;
+  if (await pullPortrait(t.jid)) render();
 }
 function loadEvoConfig() {
   try {
@@ -206,6 +295,7 @@ function loadEvoConfig() {
     state.evo.url = cfg.url || "";
     state.evo.instance = cfg.instance || "";
     state.evo.key = cfg.key || "";
+    state.evo.openai = cfg.openai || "";
   } catch {}
 }
 function loadAgent() {
@@ -235,6 +325,7 @@ function saveEvoConfig() {
       url: state.evo.url,
       instance: state.evo.instance,
       key: state.evo.key,
+      openai: state.evo.openai,
     });
   } catch {}
 }
@@ -242,41 +333,461 @@ function evoConfigured() {
   return !!(state.evo.url && state.evo.instance && state.evo.key);
 }
 function peopleList() {
-  const src = state.evo.live && state.evo.contacts.length ? state.evo.contacts : DEMO_EVO_CONTACTS.map((c) => normalizeEvoContact(c));
-  return src.filter((c) => !c.isGroup);
+  return (state.evo.contacts || [])
+    .filter((c) => !c.isGroup)
+    .sort((a, b) => {
+      const an = (a.pushName || "").trim();
+      const bn = (b.pushName || "").trim();
+      if (!an && bn) return 1;
+      if (an && !bn) return -1;
+      return (an || a.phone || "").localeCompare(bn || b.phone || "", "pt-BR", { sensitivity: "base" });
+    });
+}
+function samePerson(a, b) {
+  if (!a || !b) return false;
+  const ids = [a.remoteJid, a.jid, a.pnJid, a.lid].filter(Boolean);
+  const other = [b.remoteJid, b.jid, b.pnJid, b.lid].filter(Boolean);
+  return ids.some((id) => other.includes(id));
+}
+function findPerson(jid) {
+  return peopleList().find((c) => samePerson(c, { remoteJid: jid, jid, pnJid: jid, lid: jid }));
+}
+function threads() {
+  return evoConfigured() ? (state.evo.threads || []) : WA;
+}
+function sortedThreads() {
+  const list = threads();
+  return list.some((t) => t.at)
+    ? [...list].sort((a, b) => (b.at || 0) - (a.at || 0))
+    : list;
+}
+const CHAT_PAGE = 15;
+function queryPage(fallback) {
+  const n = parseInt(new URLSearchParams(path().split("?")[1] || "").get("p") || String(fallback || 1), 10);
+  return Math.max(1, Number.isFinite(n) ? n : 1);
+}
+function chatListPage() {
+  const base = path().split("?")[0];
+  if (base === "/chat" || base === "/whatsapp" || base === "/inbox") return queryPage(state.wa.listPage);
+  return Math.max(1, state.wa.listPage || 1);
+}
+function contactsListPage() {
+  if (path().split("?")[0].startsWith("/contacts")) return queryPage(state.peoplePage);
+  return Math.max(1, state.peoplePage || 1);
+}
+function chatListHref(page) {
+  return page > 1 ? `/chat?p=${page}` : "/chat";
+}
+function pagedThreads() {
+  const all = sortedThreads();
+  const total = all.length;
+  const pages = Math.max(1, Math.ceil(total / CHAT_PAGE) || 1);
+  const page = Math.min(chatListPage(), pages);
+  const start = (page - 1) * CHAT_PAGE;
+  return { all, slice: all.slice(start, start + CHAT_PAGE), page, pages, total, start };
+}
+function findThread(id) {
+  return threads().find((t) => t.id === id || t.jid === id);
+}
+function whenLabel(at) {
+  if (!at) return "";
+  const d = new Date(at);
+  if (Number.isNaN(d.getTime())) return "";
+  const now = new Date();
+  const diff = now - d;
+  if (diff < 45 * 1000) return "agora";
+  if (diff < 60 * 60 * 1000) return `${Math.max(1, Math.floor(diff / 60000))} min`;
+  if (d.toDateString() === now.toDateString()) {
+    return d.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+  }
+  const yest = new Date(now);
+  yest.setDate(yest.getDate() - 1);
+  if (d.toDateString() === yest.toDateString()) return "ontem";
+  return d.toLocaleDateString("pt-BR", { day: "2-digit", month: "short" });
+}
+function chatFromEvo(row, prev) {
+  const contact = peopleList().find((c) => samePerson(c, row) || c.remoteJid === row.remoteJid);
+  const phone = row.phone || contact?.phone || jidToPhone(row.pnJid || row.remoteJid);
+  const name = row.pushName || contact?.pushName || phone || "Contato";
+  const previewRaw = (row.preview || "").trim();
+  const preview = previewRaw
+    ? (row.fromMe ? `Você: ${previewRaw}` : previewRaw)
+    : (prev?.preview || "Conversa");
+  return {
+    id: prev?.id || jidDigits(row.pnJid || row.remoteJid) || contactSlug({ pushName: name, remoteJid: row.remoteJid }),
+    jid: row.remoteJid,
+    name,
+    face: prev?.face || contact?.face || "",
+    pic: row.profilePicUrl || contact?.profilePicUrl || prev?.pic || "",
+    phone,
+    pnJid: row.pnJid || contact?.pnJid || prev?.pnJid || "",
+    lid: row.lid || contact?.lid || prev?.lid || "",
+    status: prev?.status || "agente",
+    unreadCount: Number(row.unreadCount) || 0,
+    unread: (Number(row.unreadCount) || 0) > 0,
+    when: whenLabel(row.updatedAt),
+    at: row.updatedAt || 0,
+    preview,
+    msgs: prev?.msgs || [],
+  };
+}
+async function fetchEvolutionChats(quiet = true) {
+  if (!evoConfigured()) {
+    state.evo.threads = [];
+    state.evo.chatsError = "";
+    return;
+  }
+  state.evo.chatsLoading = true;
+  state.evo.chatsError = "";
+  render();
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 28000);
+  try {
+    const res = await fetch("/api/chats", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        url: state.evo.url,
+        instance: state.evo.instance,
+        key: state.evo.key,
+      }),
+      signal: ctrl.signal,
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || `Evolution ${res.status}`);
+    const prev = new Map((state.evo.threads || []).map((t) => [t.jid, t]));
+    const rows = Array.isArray(data.chats) ? data.chats : [];
+    state.evo.threads = rows.map((row) => chatFromEvo(row, prev.get(row.remoteJid)));
+    for (const t of state.evo.threads) {
+      const c = peopleList().find((x) => samePerson(x, t) || x.remoteJid === t.jid);
+      if (c && t.phone && !c.phone) c.phone = t.phone;
+      if (c && c.phone && !t.phone) t.phone = c.phone;
+      if (c && c.pnJid) t.pnJid = t.pnJid || c.pnJid;
+    }
+    fillMissingPortraits();
+  } catch (err) {
+    state.evo.chatsError = err.name === "AbortError"
+      ? "As conversas não chegaram a tempo."
+      : (err.message || "Não deu para buscar as conversas.");
+    if (!quiet) toast(state.evo.chatsError, "bad");
+  } finally {
+    clearTimeout(timer);
+    state.evo.chatsLoading = false;
+    render();
+  }
+}
+async function fetchThreadMessages(t) {
+  if (!t || !evoConfigured() || t.msgsLoading) return;
+  t.msgsLoading = true;
+  render();
+  try {
+    const res = await fetch("/api/messages", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        url: state.evo.url,
+        instance: state.evo.instance,
+        key: state.evo.key,
+        remoteJid: t.jid,
+      }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || `Evolution ${res.status}`);
+    const prevMedia = new Map((t.msgs || []).filter((m) => m.id && m.mediaSrc).map((m) => [m.id, m]));
+    t.msgs = (data.messages || []).map((m) => {
+      const old = prevMedia.get(m.id);
+      return {
+        id: m.id,
+        who: m.fromMe ? "me" : "them",
+        t: m.t || m.caption || "",
+        kind: m.kind || "text",
+        caption: m.caption || "",
+        thumb: m.thumb || "",
+        transcript: old?.transcript || m.transcript || "",
+        seconds: m.seconds || 0,
+        key: m.key,
+        mediaSrc: old?.mediaSrc || "",
+      };
+    });
+    const last = t.msgs[t.msgs.length - 1];
+    if (last) t.preview = (last.who === "me" ? "Você: " : "") + (last.t || last.kind || "");
+  } catch {
+    /* keep what we have */
+  } finally {
+    t.msgsLoading = false;
+    render();
+  }
+}
+async function loadMsgMedia(msg, { quiet } = {}) {
+  if (!msg?.key?.id || msg.mediaSrc) return !!msg.mediaSrc;
+  if (msg.mediaLoading || !evoConfigured()) return false;
+  msg.mediaLoading = true;
+  render();
+  try {
+    const res = await fetch("/api/media", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        url: state.evo.url,
+        instance: state.evo.instance,
+        key: state.evo.key,
+        message: { key: msg.key },
+        convertToMp4: msg.kind === "video",
+      }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || "Mídia indisponível");
+    msg.mediaSrc = `data:${data.mimetype || "application/octet-stream"};base64,${data.base64}`;
+    if (data.caption && !msg.t) msg.t = data.caption;
+    return true;
+  } catch (err) {
+    if (!quiet) toast(err.message || "Não deu para abrir a mídia.", "bad");
+    return false;
+  } finally {
+    msg.mediaLoading = false;
+    render();
+    if (msg.wantPlay && msg.mediaSrc) {
+      msg.wantPlay = false;
+      requestAnimationFrame(() => toggleAudioEl(msg.id, true));
+    }
+  }
+}
+const whisper = { pipe: null, loading: null };
+
+function setTranscriptLabel(id, text) {
+  const btn = document.querySelector(`[data-act="wa-transcribe"][data-id="${CSS.escape(String(id))}"]`);
+  if (btn) btn.textContent = text;
+}
+function mixDown(buffer) {
+  const n = buffer.length;
+  const out = new Float32Array(n);
+  const chs = buffer.numberOfChannels;
+  for (let c = 0; c < chs; c++) {
+    const data = buffer.getChannelData(c);
+    for (let i = 0; i < n; i++) out[i] += data[i] / chs;
+  }
+  return out;
+}
+function resampleMono(input, fromRate, toRate) {
+  if (fromRate === toRate) return input;
+  const n = Math.max(1, Math.round(input.length * toRate / fromRate));
+  const out = new Float32Array(n);
+  const ratio = fromRate / toRate;
+  for (let i = 0; i < n; i++) {
+    const x = i * ratio;
+    const i0 = Math.floor(x);
+    const i1 = Math.min(input.length - 1, i0 + 1);
+    const f = x - i0;
+    out[i] = input[i0] * (1 - f) + input[i1] * f;
+  }
+  return out;
+}
+async function decodeTo16k(dataUrl) {
+  const buf = await (await fetch(dataUrl)).arrayBuffer();
+  const Ctx = window.AudioContext || window.webkitAudioContext;
+  const ctx = new Ctx();
+  try {
+    const audio = await ctx.decodeAudioData(buf.slice(0));
+    const mono = audio.numberOfChannels > 1 ? mixDown(audio) : audio.getChannelData(0);
+    return resampleMono(mono, audio.sampleRate, 16000);
+  } catch {
+    throw new Error("Este navegador não leu o áudio do WhatsApp.");
+  } finally {
+    if (ctx.close) ctx.close().catch(() => {});
+  }
+}
+async function getWhisper(onProgress) {
+  if (whisper.pipe) return whisper.pipe;
+  if (whisper.loading) return whisper.loading;
+  whisper.loading = (async () => {
+    onProgress?.("Baixando Whisper…");
+    const { pipeline, env } = await import("https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.8.1");
+    env.allowLocalModels = false;
+    env.useBrowserCache = true;
+    const pipe = await pipeline("automatic-speech-recognition", "onnx-community/whisper-tiny", {
+      dtype: "q8",
+      progress_callback: (info) => {
+        if (!info || info.status !== "progress") return;
+        const raw = Number(info.progress || 0);
+        const pct = Math.max(0, Math.min(100, raw <= 1 ? Math.round(raw * 100) : Math.round(raw)));
+        if (pct) onProgress?.(`Baixando Whisper… ${pct}%`);
+      },
+    });
+    whisper.pipe = pipe;
+    return pipe;
+  })();
+  try {
+    return await whisper.loading;
+  } finally {
+    whisper.loading = null;
+  }
+}
+async function transcribeMsg(msg) {
+  if (!msg?.key?.id || msg.transcriptLoading) return;
+  msg.transcriptLoading = true;
+  msg.transcriptStatus = "Preparando áudio…";
+  render();
+  const mark = (s) => {
+    msg.transcriptStatus = s;
+    setTranscriptLabel(msg.id, s);
+  };
+  try {
+    if (!msg.mediaSrc) {
+      const ok = await loadMsgMedia(msg, { quiet: true });
+      if (!ok || !msg.mediaSrc) throw new Error("Não deu para baixar o áudio.");
+    }
+    mark("Lendo o áudio…");
+    const pcm = await decodeTo16k(msg.mediaSrc);
+    const pipe = await getWhisper(mark);
+    mark("Transcrevendo…");
+    const out = await pipe(pcm, { language: "portuguese", task: "transcribe" });
+    const text = String(typeof out === "string" ? out : out?.text || "").trim();
+    if (!text) throw new Error("O Whisper não entendeu o áudio.");
+    msg.transcript = text;
+    toast("Áudio transcrito neste aparelho.");
+  } catch (err) {
+    toast(err.message || "Não deu para transcrever.", "bad");
+  } finally {
+    msg.transcriptLoading = false;
+    msg.transcriptStatus = "";
+    render();
+  }
+}
+function fmtDur(s) {
+  const n = Math.max(0, Math.round(Number(s) || 0));
+  return `${Math.floor(n / 60)}:${String(n % 60).padStart(2, "0")}`;
+}
+function waveBars(id) {
+  let h = 2166136261;
+  for (const c of String(id || "a")) h = Math.imul(h ^ c.charCodeAt(0), 16777619);
+  const bits = [];
+  for (let i = 0; i < 24; i++) {
+    h = Math.imul(h ^ (h >>> 13), 1274126177);
+    bits.push(`<i style="--h:${22 + (Math.abs(h) % 78)}%"></i>`);
+  }
+  return bits.join("");
+}
+function thumbSrc(m) {
+  return m.thumb ? `data:image/jpeg;base64,${m.thumb}` : "";
+}
+function toggleAudioEl(id, forcePlay) {
+  const el = document.querySelector(`audio[data-aid="${CSS.escape(String(id))}"]`);
+  if (!el) return;
+  document.querySelectorAll("audio.bubble-audio-src").forEach((a) => {
+    if (a !== el) a.pause();
+  });
+  if (forcePlay || el.paused) el.play().catch(() => toast("Não deu para tocar o áudio.", "bad"));
+  else el.pause();
+}
+function findOpenMsg(id) {
+  const t = findThread(decodeURIComponent(chatThreadId() || state.wa.chat || ""));
+  return t?.msgs?.find((m) => m.id === id);
+}
+function bubbleInner(m) {
+  const bits = [];
+  const poster = thumbSrc(m);
+  if (m.kind === "image" || m.kind === "sticker") {
+    const src = m.mediaSrc || poster;
+    const kind = m.kind === "sticker" ? "sticker" : "image";
+    if (src) {
+      bits.push(`<button type="button" class="bubble-shot" data-kind="${kind}" data-act="wa-media" data-id="${esc(m.id)}"><img alt="" src="${esc(src)}">${m.mediaSrc ? "" : `<span class="bubble-shot-hint">${m.mediaLoading ? "Abrindo…" : "Abrir"}</span>`}</button>`);
+    } else {
+      bits.push(`<button type="button" class="bubble-shot bubble-shot-empty" data-kind="${kind}" data-act="wa-media" data-id="${esc(m.id)}"><span>${m.mediaLoading ? "Abrindo foto…" : kind === "sticker" ? "Figurinha" : "Foto"}</span></button>`);
+    }
+  }
+  if (m.kind === "audio") {
+    bits.push(`<div class="bubble-voice">
+      <button type="button" class="bubble-voice-play" data-act="wa-audio-toggle" data-id="${esc(m.id)}" aria-label="${m.mediaLoading ? "Carregando áudio" : "Tocar áudio"}">${ico("play", "g-i bubble-voice-ico")}</button>
+      <span class="bubble-voice-wave" aria-hidden="true">${waveBars(m.id)}</span>
+      <b class="bubble-voice-time">${fmtDur(m.seconds)}</b>
+      ${m.mediaSrc ? `<audio class="bubble-audio-src" data-aid="${esc(m.id)}" preload="metadata" src="${esc(m.mediaSrc)}"></audio>` : ""}
+    </div>`);
+    bits.push(`<button type="button" class="bubble-tr" data-act="wa-transcribe" data-id="${esc(m.id)}">${m.transcriptLoading ? esc(m.transcriptStatus || "Transcrevendo…") : "Transcrever"}</button>`);
+    if (m.transcript) bits.push(`<p class="bubble-transcript">${esc(m.transcript)}</p>`);
+  }
+  if (m.kind === "video") {
+    if (m.mediaSrc) {
+      bits.push(`<video class="bubble-video" controls playsinline poster="${esc(poster)}" src="${esc(m.mediaSrc)}"></video>`);
+    } else if (poster) {
+      bits.push(`<button type="button" class="bubble-shot" data-kind="video" data-act="wa-media" data-id="${esc(m.id)}"><img alt="" src="${esc(poster)}"><span class="bubble-shot-play" aria-hidden="true">${ico("play", "g-i")}</span>${m.seconds ? `<span class="bubble-shot-time">${fmtDur(m.seconds)}</span>` : ""}<span class="bubble-shot-hint">${m.mediaLoading ? "Abrindo…" : "Vídeo"}</span></button>`);
+    } else {
+      bits.push(`<button type="button" class="bubble-shot bubble-shot-empty" data-kind="video" data-act="wa-media" data-id="${esc(m.id)}"><span class="bubble-shot-play" aria-hidden="true">${ico("play", "g-i")}</span><span>${m.mediaLoading ? "Abrindo vídeo…" : "Vídeo"}</span>${m.seconds ? `<b>${fmtDur(m.seconds)}</b>` : ""}</button>`);
+    }
+  }
+  const text = (m.t || m.caption || "").trim();
+  if (text) bits.push(`<p>${esc(text)}</p>`);
+  if (!bits.length) bits.push(`<p>${esc(m.kind === "document" ? "Documento" : m.t || "")}</p>`);
+  return bits.join("");
+}
+function saveEvoForm(form) {
+  if (!form || state.evo.loading) return;
+  state.evo.url = (form.url?.value || "").trim();
+  state.evo.instance = (form.instance?.value || "").trim();
+  state.evo.key = (form.key?.value || "").trim();
+  if (form.openai) state.evo.openai = (form.openai.value || "").trim();
+  saveEvoConfig();
+  if (!evoConfigured()) {
+    state.evo.live = false;
+    state.evo.error = "Preencha URL, instância e API key.";
+    toast(state.evo.error, "bad");
+    render();
+    return;
+  }
+  fetchEvolutionContacts();
+  fetchEvolutionChats(true);
 }
 async function fetchEvolutionContacts() {
   if (!evoConfigured()) {
     state.evo.live = false;
     state.evo.error = "";
+    state.evo.via = "";
+    state.evo.connection = "";
     return;
   }
-  const base = state.evo.url.replace(/\/$/, "");
-  const inst = encodeURIComponent(state.evo.instance);
   state.evo.loading = true;
   state.evo.error = "";
   render();
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 28000);
   try {
-    const headers = { apikey: state.evo.key, "Content-Type": "application/json" };
-    let res = await fetch(`${base}/chat/findContacts/${inst}`, {
+    const res = await fetch("/api/contacts", {
       method: "POST",
-      headers,
-      body: JSON.stringify({ where: {} }),
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        url: state.evo.url,
+        instance: state.evo.instance,
+        key: state.evo.key,
+      }),
+      signal: ctrl.signal,
     });
-    if (res.status === 404 || res.status === 405) {
-      res = await fetch(`${base}/chat/findContacts/${inst}`, { headers });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      if (res.status === 404 && !data.error) {
+        throw new Error("O proxy da Evolution não está no ar. Rode npm start ou publique no Vercel.");
+      }
+      const extra = data.detail ? ` (${data.detail})` : "";
+      throw new Error((data.error || `Evolution ${res.status}`) + extra);
     }
-    if (!res.ok) throw new Error(`Evolution ${res.status}`);
-    const data = await res.json();
-    const rows = Array.isArray(data) ? data : data?.contacts || data?.data || [];
+    const rows = Array.isArray(data.contacts) ? data.contacts : [];
     state.evo.contacts = rows.map((row, i) => normalizeEvoContact(row, i));
     state.evo.live = true;
-    toast(`${state.evo.contacts.filter((c) => !c.isGroup).length} contatos da Evolution.`);
+    state.evo.via = data.via || "findContacts";
+    state.evo.connection = data.connection || "";
+    const n = state.evo.contacts.length;
+    for (const c of state.evo.contacts) {
+      const thread = threads().find((x) => x.jid === c.remoteJid);
+      if (thread) applyContactToThread(thread, c);
+    }
+    toast(n ? `${n} contatos ao vivo.` : "Evolution conectada, sem contatos ainda.", "ok");
+    fillMissingPortraits();
   } catch (err) {
     state.evo.live = false;
-    state.evo.error = "Não deu para buscar na Evolution. Usando a lista local.";
-    toast("Evolution indisponível. Lista local.");
+    state.evo.error = err.name === "AbortError"
+      ? "A Evolution não respondeu a tempo. Confira a URL e se o servidor está público."
+      : (err.message || "Não deu para buscar na Evolution.");
+    toast(state.evo.error, "bad");
   } finally {
+    clearTimeout(timer);
     state.evo.loading = false;
     render();
   }
@@ -343,12 +854,12 @@ function waUptime() {
 function navItems() {
   return [
     ["/", "today", "Hoje"],
-    ["/chat", "inbox", "Chat", "2"],
+    ["/chat", "inbox", "Chat", unreadTotal() ? String(unreadTotal() > 99 ? "99+" : unreadTotal()) : ""],
     ["/agente", "agent", "Agente"],
     ["/calendar", "cal", "Agenda"],
     ["/tasks", "check", "Tarefas"],
     "Studio",
-    ["/contacts", "contacts", "Contatos", String(peopleList().length)],
+    ["/contacts", "contacts", "Contatos", peopleList().length ? String(peopleList().length) : ""],
     ["/reports", "reports", "Relatórios"],
     ["/settings", "settings", "Ajustes"],
   ];
@@ -395,7 +906,7 @@ function tools() {
 }
 
 function pageToday() {
-  const waiting = WA.filter((t) => t.status === "humano" || t.unread);
+  const waiting = threads().filter((t) => t.status === "humano" || t.unread);
   const ev = CAL_EVENTS[state.calDay] || [];
   const rulesOn = (state.agent.rules || []).filter((r) => r.on).length;
   return `<header class="head home-head">
@@ -447,55 +958,90 @@ function pageToday() {
 }
 
 function pageWhatsApp() {
+  const packed = pagedThreads();
+  const list = packed.slice;
   const threadId = chatThreadId();
-  const open = threadId ? WA.find((t) => t.id === threadId || t.jid === threadId) : null;
+  const open = threadId ? findThread(decodeURIComponent(threadId)) : null;
   if (open) state.wa.chat = open.id;
   const live = state.wa.on;
-  const waiting = WA.filter((t) => t.status === "humano" || t.unread).length;
+  const waiting = unreadTotal();
+  const from = packed.total ? packed.start + 1 : 0;
+  const to = packed.start + list.length;
+  const chatLine = state.evo.chatsLoading
+    ? "Buscando as conversas mais recentes…"
+    : state.evo.chatsError
+      ? state.evo.chatsError
+      : !evoConfigured()
+        ? "Conecte a Evolution em Ajustes para ver o WhatsApp."
+        : packed.total > CHAT_PAGE
+          ? `${from}–${to} das ${packed.total} conversas, as mais recentes primeiro.`
+          : waiting
+            ? `${waiting} ${waiting === 1 ? "mensagem não lida" : "mensagens não lidas"}.`
+            : `${packed.total} ${packed.total === 1 ? "conversa" : "conversas"}, as mais recentes primeiro.`;
 
   if (!open) {
+    const empty = !packed.total
+      ? `<p class="empty">${!evoConfigured() ? `Nada aqui até conectar a Evolution. <a href="#/settings">Abrir Ajustes</a>` : state.evo.chatsLoading ? "Buscando conversas…" : state.evo.chatsError ? esc(state.evo.chatsError) : "Nenhuma conversa na Evolution ainda."}</p>`
+      : "";
+    const pager = packed.total > CHAT_PAGE
+      ? `<nav class="wa-pages" aria-label="Páginas das conversas">
+          ${btn("Anteriores", "g-quiet g-sm", `data-act="wa-page" data-p="${packed.page - 1}"${packed.page <= 1 ? " disabled" : ""}`)}
+          <span>${from}–${to} de ${packed.total}</span>
+          ${btn("Mais antigas", "g-quiet g-sm", `data-act="wa-page" data-p="${packed.page + 1}"${packed.page >= packed.pages ? " disabled" : ""}`)}
+        </nav>`
+      : "";
     return `<header class="head"><div>
       <h1>Chat</h1>
-      <p>${live ? `Sessão ligada · ${waiting} ${waiting === 1 ? "conversa pede" : "conversas pedem"} atenção.` : "Sessão pausada."}</p>
+      <p>${esc(chatLine)}</p>
     </div></header>
     <section class="glass glass-light g-card wa-list">
-      ${WA.map((t) => `<button type="button" class="thread" data-act="wa-thread" data-id="${t.id}">
+      <header class="g-card-top">
+        <h3>Conversas</h3>
+        ${btn(state.evo.chatsLoading ? "Buscando…" : "Atualizar", "g-quiet g-sm on-well", `data-act="evo-chats"${state.evo.chatsLoading ? " disabled" : ""}`)}
+      </header>
+      ${list.length ? list.map((t) => `<button type="button" class="thread" data-act="wa-thread" data-id="${esc(t.id)}">
         ${evoPortrait({ face: t.face, profilePicUrl: t.pic, pushName: t.name }, 48)}
         <span><b>${esc(t.name)}</b><small>${esc(t.preview)}</small></span>
         <span class="thread-end"><small>${esc(t.when)}</small>
-          <i class="wa-pill" data-kind="${t.status}">${t.status === "humano" ? "humano" : "agente"}</i>
+          ${t.unreadCount ? unreadBadge(t.unreadCount) : `<i class="wa-pill" data-kind="agente">lida</i>`}
         </span>
-      </button>`).join("")}
+      </button>`).join("") : empty}
+      ${pager}
     </section>`;
   }
 
-  return `<header class="head chat-head">
-    <button type="button" class="g-round chat-back" aria-label="Voltar" data-act="wa-back">${ico("chevL")}</button>
-    <div>
-      <h1>${esc(open.name)}</h1>
-      <p>${esc(open.phone)}</p>
+  return `<div class="chat-screen">
+    <header class="head chat-head">
+      <button type="button" class="g-round chat-back" aria-label="Voltar" data-act="wa-back">${ico("chevL")}</button>
+      ${evoPortrait({ face: open.face, profilePicUrl: open.pic, pushName: open.name, picKey: open.picKey, jid: open.jid }, 44, { retry: true })}
+      <div>
+        <h1>${esc(open.name)}</h1>
+        ${open.phone ? `<p>${esc(open.phone)}</p>` : ""}
+      </div>
+    </header>
+    <div class="chat-acts">
+      <label class="chat-bool">
+        <span>Sessão</span>
+        <input type="checkbox" class="g-switch" data-act="wa-toggle" ${live ? "checked" : ""} aria-label="Sessão ligada">
+      </label>
+      <label class="chat-bool">
+        <span>Assumir</span>
+        <input type="checkbox" class="g-switch" data-act="wa-human" ${state.wa.human || open.status === "humano" ? "checked" : ""} aria-label="Assumir conversa">
+      </label>
     </div>
-  </header>
-  <div class="chat-acts">
-    <label class="chat-bool">
-      <span>Sessão</span>
-      <input type="checkbox" class="g-switch" data-act="wa-toggle" ${live ? "checked" : ""} aria-label="Sessão ligada">
-    </label>
-    <label class="chat-bool">
-      <span>Assumir</span>
-      <input type="checkbox" class="g-switch" data-act="wa-human" ${state.wa.human || open.status === "humano" ? "checked" : ""} aria-label="Assumir conversa">
-    </label>
-  </div>
-  <div class="glass chat chat-full">
-    <ul class="bubbles">${open.msgs.map((m) => {
-      const me = m.who === "me" || m.who === "agent";
-      const tag = m.who === "agent" ? `<small>${esc(state.agent.name)}</small>` : m.who === "me" ? "<small>Você</small>" : "";
-      return `<li data-me="${me}" data-who="${m.who}">${tag}<p>${m.t}</p></li>`;
-    }).join("")}</ul>
-    <div class="hints">
-      ${["Enviar dieta", "Agendar consulta", "Passar plano"].map((h) => `<button type="button" data-act="wa-hint" data-t="${h}">${h}</button>`).join("")}
+    <div class="glass chat chat-full">
+      <ul class="bubbles">${open.msgsLoading ? "<li><p>Carregando mensagens…</p></li>" : (open.msgs || []).length ? open.msgs.map((m) => {
+        const me = m.who === "me" || m.who === "agent";
+        const tag = m.who === "agent" ? `<small>${esc(state.agent.name)}</small>` : m.who === "me" ? "<small>Você</small>" : "";
+        return `<li data-me="${me}" data-who="${m.who}">${tag}${bubbleInner(m)}</li>`;
+      }).join("") : "<li><p>Nenhuma mensagem ainda.</p></li>"}</ul>
+      <div class="chat-dock">
+        <div class="hints">
+          ${["Enviar dieta", "Agendar consulta", "Passar plano"].map((h) => `<button type="button" data-act="wa-hint" data-t="${h}">${h}</button>`).join("")}
+        </div>
+        <footer><form data-act="wa-send" data-id="${open.id}">${ico("plus")}<input placeholder="${state.wa.human || !live || !state.agent.on ? "Escrever no WhatsApp" : esc(state.agent.name) + " está respondendo…"}" name="msg" autocomplete="off">${btn("Enviar", "g-primary g-sm")}</form></footer>
+      </div>
     </div>
-    <footer><form data-act="wa-send" data-id="${open.id}">${ico("plus")}<input placeholder="${state.wa.human || !live || !state.agent.on ? "Escrever no WhatsApp" : esc(state.agent.name) + " está respondendo…"}" name="msg">${btn("Enviar", "g-primary g-sm")}</form></footer>
   </div>`;
 }
 
@@ -566,34 +1112,59 @@ function pageTasks() {
   <section class="done"><button type="button" aria-expanded="false">${ico("chev")}1 feita</button></section>`;
 }
 
+function contactSourceLine() {
+  if (state.evo.loading) return "Buscando na Evolution…";
+  if (!evoConfigured()) return "Conecte a Evolution em Ajustes para ver os tutores reais.";
+  if (state.evo.error) return state.evo.error;
+  const n = peopleList().length;
+  const conn = state.evo.connection ? ` · WhatsApp ${state.evo.connection === "open" ? "ligado" : state.evo.connection}` : "";
+  if (!n) return `Nenhum contato na Evolution ainda${conn}.`;
+  return `${n} ${n === 1 ? "contato ao vivo" : "contatos ao vivo"}${conn}.`;
+}
 function pageContacts() {
   const all = peopleList();
   const q = state.peopleQ.trim().toLowerCase();
-  const list = all.filter((c) => {
-    const blob = `${c.pushName} ${c.phone} ${c.remoteJid}`.toLowerCase();
+  const filtered = all.filter((c) => {
+    const blob = `${c.pushName} ${c.phone}`.toLowerCase();
     return !q || blob.includes(q);
   });
-  const src = state.evo.live ? "Evolution" : "lista local";
+  const total = filtered.length;
+  const pages = Math.max(1, Math.ceil(total / CHAT_PAGE) || 1);
+  const page = Math.min(contactsListPage(), pages);
+  const start = (page - 1) * CHAT_PAGE;
+  const list = filtered.slice(start, start + CHAT_PAGE);
+  const from = total ? start + 1 : 0;
+  const to = start + list.length;
+  const live = state.evo.live && evoConfigured();
+  const range = total > CHAT_PAGE ? ` · ${from}–${to} de ${total}, A–Z` : total ? " · A–Z" : "";
+  const pager = total > CHAT_PAGE
+    ? `<nav class="wa-pages" aria-label="Páginas dos contatos">
+        ${btn("Anteriores", "g-quiet g-sm", `data-act="people-page" data-p="${page - 1}"${page <= 1 ? " disabled" : ""}`)}
+        <span>${from}–${to} de ${total}</span>
+        ${btn("Próximos", "g-quiet g-sm", `data-act="people-page" data-p="${page + 1}"${page >= pages ? " disabled" : ""}`)}
+      </nav>`
+    : "";
   return `<header class="head"><div>
     <h1>Contatos</h1>
-    <p>${state.evo.loading ? "Buscando na Evolution…" : `${all.length} contatos da ${src}.`}</p>
-  </div>
-  <div class="head-tools">
-    ${btn(state.evo.loading ? "Buscando…" : "Atualizar", "g-quiet g-sm on-well", `data-act="evo-sync"${state.evo.loading ? " disabled" : ""}`)}
+    <p>${esc(contactSourceLine())}${esc(range)}</p>
   </div></header>
   ${state.evo.error ? `<p class="evo-err">${esc(state.evo.error)}</p>` : ""}
-  <div class="g-field g-search people-search">${ico("search")}<input aria-label="Buscar contatos" placeholder="Nome ou número" type="search" value="${esc(state.peopleQ)}" data-act="search-contacts"></div>
+  <div class="people-toolbar">
+    ${all.length ? `<div class="g-field g-search people-search">${ico("search")}<input aria-label="Buscar contatos" placeholder="Nome ou número" type="search" value="${esc(state.peopleQ)}" data-act="search-contacts"></div>` : "<span></span>"}
+    ${live ? `<i class="wa-pill" data-kind="agente">ao vivo</i>` : ""}
+    ${btn(state.evo.loading ? "Buscando…" : "Atualizar", "g-quiet g-sm on-well", `data-act="evo-sync"${state.evo.loading ? " disabled" : ""}`)}
+  </div>
   <section class="glass glass-light g-card people-card">
     ${list.length ? `<ul class="people">${list.map((c) => `<li>
       <button type="button" class="person-row" data-act="open-contact" data-jid="${esc(c.remoteJid)}" data-slug="${esc(c.slug)}">
         ${evoPortrait(c, 46)}
-        <span><b>${esc(c.pushName)}</b><small>${esc(c.phone || c.remoteJid)}</small></span>
+        <span><b>${esc(c.pushName || "Contato")}</b>${c.phone ? `<small>${esc(c.phone)}</small>` : ""}</span>
         <span class="person-end">
-          <i class="wa-pill" data-kind="${c.isMyContact ? "agente" : "humano"}">${c.isMyContact ? "salvo" : "WhatsApp"}</i>
+          ${unreadBadge(threads().find((t) => samePerson(t, c) || t.jid === c.remoteJid)?.unreadCount) || `<i class="wa-pill" data-kind="${c.isMyContact ? "agente" : "humano"}">${c.isMyContact ? "salvo" : "WhatsApp"}</i>`}
           ${ico("inbox")}
         </span>
       </button>
-    </li>`).join("")}</ul>` : `<p class="empty">Nenhum contato com esse filtro.</p>`}
+    </li>`).join("")}</ul>${pager}` : `<p class="empty">${!evoConfigured() ? `Nada aqui até conectar a Evolution. <a href="#/settings">Abrir Ajustes</a>` : q ? "Nenhum contato com esse filtro." : "A Evolution não devolveu contatos."}</p>`}
   </section>`;
 }
 
@@ -684,12 +1255,19 @@ function pageSettings() {
       </section>
       <section class="glass glass-light g-card prefs-evo">
         <h3>Evolution API</h3>
-        <p class="soft">Os contatos vêm de <code>POST /chat/findContacts/{instância}</code>.</p>
+        <p class="soft">Cole a URL pública, o nome da instância e a API key. O CRM testa na hora e mostra o resultado aqui.</p>
+        <div class="evo-status" data-kind="${state.evo.loading ? "wait" : state.evo.error ? "bad" : state.evo.live ? "ok" : "idle"}">
+          ${state.evo.loading ? "<b>Falando com a Evolution…</b><small>Pode levar alguns segundos.</small>"
+            : state.evo.error ? `<b>Não conectou</b><small>${esc(state.evo.error)}</small>`
+            : state.evo.live ? `<b>${state.evo.contacts.length} ${state.evo.contacts.length === 1 ? "contato ao vivo" : "contatos ao vivo"}</b><small>WhatsApp ${esc(state.evo.connection === "open" ? "ligado" : state.evo.connection || "conectado")}. <a href="#/contacts">Ver lista</a></small>`
+            : "<b>Ainda não testou</b><small>Salve para buscar os tutores reais.</small>"}
+        </div>
         <form class="evo-form" data-act="evo-save">
-          <div class="g-field"><input name="url" placeholder=" " value="${esc(state.evo.url)}"><label>URL da Evolution</label></div>
-          <div class="g-field"><input name="instance" placeholder=" " value="${esc(state.evo.instance)}"><label>Instância</label></div>
+          <div class="g-field"><input name="url" placeholder=" " value="${esc(state.evo.url)}" autocomplete="url"><label>URL da Evolution</label></div>
+          <div class="g-field"><input name="instance" placeholder=" " value="${esc(state.evo.instance)}" autocomplete="off"><label>Instância</label></div>
           <div class="g-field"><input name="key" type="password" placeholder=" " value="${esc(state.evo.key)}" autocomplete="off"><label>API key</label></div>
-          ${btn("Salvar e buscar contatos", "g-primary g-sm")}
+          <p class="soft">Áudio transcreve neste aparelho, com Whisper. Na primeira vez o navegador baixa o modelo (~30 MB).</p>
+          ${btn(state.evo.loading ? "Buscando…" : "Salvar e buscar contatos", "g-primary g-sm", `data-act="evo-save"${state.evo.loading ? " disabled" : ""}`)}
         </form>
       </section>
     </div>`;
@@ -779,12 +1357,25 @@ function viewFor(p) {
   return `<header class="head"><div><h1>Não encontrado</h1></div></header>`;
 }
 
+function pinChat() {
+  const box = document.querySelector(".bubbles");
+  if (!box) return;
+  if (state.wa.stick !== false) box.scrollTop = box.scrollHeight;
+  box.onscroll = () => {
+    state.wa.stick = box.scrollHeight - box.scrollTop - box.clientHeight < 96;
+  };
+}
 function render() {
   const p = path();
   const app = document.getElementById("app");
   app.innerHTML = `${side(p)}${tools()}<div class="main"><main>${viewFor(p)}</main></div>${phone(p)}${state.more ? moreSheet(p) : ""}`;
-  requestAnimationFrame(() => requestAnimationFrame(placeSlides));
-  setTimeout(placeSlides, 60);
+  document.documentElement.classList.toggle("chat-open", !!document.querySelector(".chat-screen"));
+  requestAnimationFrame(() => {
+    placeSlides();
+    pinChat();
+    requestAnimationFrame(() => { placeSlides(); pinChat(); });
+  });
+  setTimeout(() => { placeSlides(); pinChat(); }, 60);
 }
 
 function placeSlides() {
@@ -830,8 +1421,13 @@ function onClick(e) {
   if (act === "todo") { state.todos[+el.dataset.i].on = el.checked; }
   if (act === "write") {
     const id = el.dataset.id;
-    state.wa.chat = WA.some((t) => t.id === id) ? id : "ines";
-    go(`/chat/${state.wa.chat}`);
+    const t = findThread(id) || threads()[0];
+    if (t) {
+      state.wa.chat = t.id;
+      state.wa.stick = true;
+      go(`/chat/${encodeURIComponent(t.id)}`);
+      fetchThreadMessages(t);
+    } else go("/chat");
   }
   if (act === "cal-day") { state.calDay = +el.dataset.i; render(); }
   if (act === "task-by") { state.taskBy = +el.dataset.i; render(); }
@@ -862,50 +1458,121 @@ function onClick(e) {
   if (act === "wa-human") {
     const box = el.matches("input") ? el : el.querySelector("input");
     state.wa.human = box ? box.checked : !state.wa.human;
-    const t = WA.find((x) => x.id === state.wa.chat);
+    const t = findThread(state.wa.chat);
     if (t) t.status = state.wa.human ? "humano" : "agente";
     toast(state.wa.human ? "Você assumiu a conversa." : "O agente voltou a atender.");
     render();
   }
-  if (act === "wa-thread") {
-    state.wa.chat = el.dataset.id;
-    go(`/chat/${el.dataset.id}`);
+  if (act === "wa-page") {
+    const page = Math.max(1, Number(el.dataset.p) || 1);
+    state.wa.listPage = page;
+    go(chatListHref(page));
+    return;
   }
-  if (act === "wa-back") go("/chat");
+  if (act === "wa-thread") {
+    const thread = findThread(el.dataset.id);
+    if (!thread) return;
+    state.wa.chat = thread.id;
+    state.wa.stick = true;
+    state.wa.listPage = chatListPage();
+    go(`/chat/${encodeURIComponent(thread.id)}`);
+    ensureThreadPic(thread);
+    fetchThreadMessages(thread);
+  }
+  if (act === "wa-media") {
+    const msg = findOpenMsg(el.dataset.id);
+    if (msg) loadMsgMedia(msg);
+    return;
+  }
+  if (act === "wa-audio-toggle") {
+    const msg = findOpenMsg(el.dataset.id);
+    if (!msg) return;
+    if (msg.mediaSrc) toggleAudioEl(msg.id);
+    else {
+      msg.wantPlay = true;
+      loadMsgMedia(msg);
+    }
+    return;
+  }
+  if (act === "wa-transcribe") {
+    const msg = findOpenMsg(el.dataset.id);
+    if (msg) transcribeMsg(msg);
+    return;
+  }
+  if (act === "evo-pic") {
+    const jid = el.dataset.jid;
+    if (!jid || !evoConfigured()) return;
+    toast("Buscando a foto na Evolution…");
+    pullPortrait(jid).then((ok) => {
+      toast(ok ? "Foto atualizada." : "A Evolution não devolveu foto. No WhatsApp a privacidade pode estar só para contatos.", ok ? "ok" : "bad");
+      render();
+    });
+    return;
+  }
+  if (act === "evo-chats") {
+    if (!evoConfigured()) {
+      toast("Conecte a Evolution em Ajustes.", "bad");
+      go("/settings");
+      return;
+    }
+    fetchEvolutionChats(false);
+  }
+  if (act === "wa-back") go(chatListHref(state.wa.listPage || 1));
+  if (act === "evo-save") {
+    if (!el.closest("button")) return;
+    saveEvoForm(el.closest("form"));
+    return;
+  }
   if (act === "evo-sync") {
     if (!evoConfigured()) {
-      toast("Conecte a Evolution em Ajustes.");
+      toast("Conecte a Evolution em Ajustes.", "bad");
       go("/settings");
       return;
     }
     fetchEvolutionContacts();
+    fetchEvolutionChats(true);
+  }
+  if (act === "people-page") {
+    const page = Math.max(1, Number(el.dataset.p) || 1);
+    state.peoplePage = page;
+    go(page > 1 ? `/contacts?p=${page}` : "/contacts");
+    return;
   }
   if (act === "open-contact") {
     const jid = el.dataset.jid;
     const slug = el.dataset.slug;
-    let t = WA.find((x) => x.jid === jid || x.id === slug);
+    const c = peopleList().find((x) => x.remoteJid === jid) || findPerson(jid);
+    const bucket = evoConfigured() ? state.evo.threads : WA;
+    let t = bucket.find((x) => x.jid === jid || (c && samePerson(x, c)));
     if (!t) {
-      const c = peopleList().find((x) => x.remoteJid === jid);
       t = {
-        id: slug || jidDigits(jid),
+        id: slug || jidDigits(c?.pnJid || jid),
         jid,
-        name: c?.pushName || jidToPhone(jid),
+        name: c?.pushName || c?.phone || "Contato",
         face: c?.face || "",
         pic: c?.profilePicUrl || "",
-        phone: c?.phone || jidToPhone(jid),
+        phone: c?.phone || "",
+        pnJid: c?.pnJid || "",
+        lid: c?.lid || "",
         status: "agente",
         unread: false,
         when: "agora",
+        at: Date.now(),
         preview: "Nova conversa",
         msgs: [],
       };
-      WA.unshift(t);
+      bucket.unshift(t);
+    } else {
+      applyContactToThread(t, c);
     }
     state.wa.chat = t.id;
-    go(`/chat/${t.id}`);
+    state.wa.stick = true;
+    go(`/chat/${encodeURIComponent(t.id)}`);
+    ensureThreadPic(t);
+    fetchThreadMessages(t);
   }
   if (act === "wa-hint") {
-    const t = WA.find((x) => x.id === state.wa.chat);
+    const t = findThread(state.wa.chat);
     if (!t) return;
     const replies = {
       "Enviar dieta": "Mandei o cardápio da Luna: transição em 7 dias, 40 g de manhã e 35 g à noite. O Vinícius confirma se o peso mudou.",
@@ -916,6 +1583,7 @@ function onClick(e) {
     t.msgs.push({ who: asAgent ? "agent" : "me", t: replies[el.dataset.t] || el.dataset.t });
     t.preview = (asAgent ? state.agent.name + ": " : "Você: ") + t.msgs[t.msgs.length - 1].t;
     t.unread = false;
+    state.wa.stick = true;
     render();
   }
 }
@@ -933,11 +1601,13 @@ function onSubmit(e) {
   if (form.dataset.act === "wa-send") {
     const v = form.msg.value.trim();
     if (!v) return;
-    const t = WA.find((x) => x.id === form.dataset.id);
+    const t = findThread(form.dataset.id);
+    if (!t) return;
     const asAgent = state.agent.on && state.wa.on && !state.wa.human;
     t.msgs.push({ who: asAgent ? "agent" : "me", t: v });
     t.preview = (asAgent ? state.agent.name + ": " : "Você: ") + v;
     t.unread = false;
+    state.wa.stick = true;
     render();
   }
   if (form.dataset.act === "add-task") {
@@ -947,16 +1617,7 @@ function onSubmit(e) {
     render();
   }
   if (form.dataset.act === "evo-save") {
-    state.evo.url = (form.url.value || "").trim();
-    state.evo.instance = (form.instance.value || "").trim();
-    state.evo.key = (form.key.value || "").trim();
-    saveEvoConfig();
-    if (!evoConfigured()) {
-      toast("Preencha URL, instância e API key.");
-      render();
-      return;
-    }
-    fetchEvolutionContacts();
+    saveEvoForm(form);
   }
   if (form.dataset.act === "agent-save") {
     state.agent.name = (form.name.value || "Jairzinho").trim();
@@ -993,20 +1654,27 @@ function onInput(e) {
   }
   if (e.target.dataset.act === "search-contacts") {
     state.peopleQ = e.target.value;
+    state.peoplePage = 1;
     const caret = e.target.selectionStart;
+    if (/[?&]p=/.test(path())) {
+      go("/contacts");
+      return;
+    }
     render();
     const n = document.querySelector("[data-act=search-contacts]");
     if (n) { n.focus(); n.setSelectionRange(caret, caret); }
   }
 }
 
-function toast(text) {
+function toast(text, kind = "ok") {
   const box = document.querySelector(".g-toasts");
+  if (!box) return;
   const el = document.createElement("div");
   el.className = "glass g-toast";
-  el.innerHTML = `<span class="g-toast-icon">${ico("check")}</span><b>${text}</b>`;
+  el.dataset.kind = kind;
+  el.innerHTML = `<span class="g-toast-icon">${ico(kind === "bad" ? "plus" : "check")}</span><b>${esc(text)}</b>`;
   box.appendChild(el);
-  setTimeout(() => el.remove(), 2400);
+  setTimeout(() => el.remove(), kind === "bad" ? 4200 : 2800);
 }
 
 function paintScene() {
@@ -1039,27 +1707,36 @@ function paintScene() {
 }
 
 function boot() {
-  loadEvoConfig();
-  loadAgent();
-  paintScene();
-  addEventListener("resize", () => { paintScene(); placeSlides(); });
-  addEventListener("hashchange", render);
-  document.addEventListener("click", onClick);
-  document.addEventListener("submit", onSubmit);
-  document.addEventListener("input", onInput);
-  document.addEventListener("keydown", (e) => {
-    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
-      e.preventDefault();
-      toast("A busca está pronta.");
-    }
-  });
-  render();
-  if (evoConfigured()) fetchEvolutionContacts();
-  setTimeout(() => {
-    document.getElementById("boot").hidden = true;
-    document.getElementById("app").hidden = false;
+  try {
+    loadEvoConfig();
+    loadAgent();
     paintScene();
-  }, 900);
+    addEventListener("resize", () => { paintScene(); placeSlides(); });
+    addEventListener("hashchange", render);
+    document.addEventListener("click", onClick);
+    document.addEventListener("submit", onSubmit);
+    document.addEventListener("input", onInput);
+    document.addEventListener("keydown", (e) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        toast("A busca está pronta.");
+      }
+    });
+    render();
+    if (evoConfigured()) {
+      fetchEvolutionContacts();
+      fetchEvolutionChats(true);
+    }
+  } catch (err) {
+    console.error(err);
+  }
+  setTimeout(() => {
+    const bootEl = document.getElementById("boot");
+    const appEl = document.getElementById("app");
+    if (bootEl) bootEl.hidden = true;
+    if (appEl) appEl.hidden = false;
+    try { paintScene(); } catch {}
+  }, 400);
 }
 
 boot();
