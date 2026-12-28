@@ -727,6 +727,27 @@ body { background: transparent; }
 }
 .people-picked :is(b, small) { display: block; line-height: 1.3; }
 .people-picked small { opacity: .65; font-size: 12px; }
+.g-field[data-filled="true"] > label,
+.g-field:has(input[type="date"]) > label,
+.g-field:has(input[type="time"]) > label {
+  transform: translateY(-10px) scale(.82);
+}
+.g-field > input[type="date"],
+.g-field > input[type="time"] {
+  color-scheme: inherit;
+}
+.g-field > input[type="date"]::-webkit-datetime-edit,
+.g-field > input[type="time"]::-webkit-datetime-edit {
+  display: inline-flex;
+  align-items: end;
+  padding: 4px 0 0;
+  min-height: 1.2em;
+}
+.g-field > input[type="date"]::-webkit-calendar-picker-indicator,
+.g-field > input[type="time"]::-webkit-calendar-picker-indicator {
+  opacity: .7;
+  cursor: pointer;
+}
 .cal-add {
   display: grid;
   gap: 10px;

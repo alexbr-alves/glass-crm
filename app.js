@@ -1223,7 +1223,7 @@ function pageToday() {
       </div>
       <form class="todo-add" data-act="add-todo">
         <div class="todo-add-row">${ico("plus")}<input aria-label="Adicionar uma tarefa" placeholder="Adicionar uma tarefa" name="task" value="${esc(state.draft.todo)}"></div>
-        <div class="g-field"><input type="date" name="date" value="${esc(state.draft.todoDate || today)}"><label>Data</label></div>
+        <div class="g-field" data-filled="true"><input type="date" name="date" placeholder=" " value="${esc(state.draft.todoDate || today)}"><label>Data</label></div>
         ${peopleComboHTML("todo")}
       </form>
     </section>
@@ -1349,8 +1349,8 @@ function pageCalendar() {
     </button>`).join("")}
     ${ev.length ? "" : '<p class="empty">Nada marcado.</p>'}
     ${state.calForm ? `<form class="cal-add" data-act="add-cal">
-      <div class="g-field"><input type="date" name="date" value="${esc(state.draft.calDate || iso)}" required><label>Data</label></div>
-      <div class="g-field"><input name="time" type="time" placeholder=" " value="${esc(state.draft.calTime || "09:00")}" required><label>Horário</label></div>
+      <div class="g-field" data-filled="true"><input type="date" name="date" placeholder=" " value="${esc(state.draft.calDate || iso)}" required><label>Data</label></div>
+      <div class="g-field" data-filled="true"><input name="time" type="time" placeholder=" " value="${esc(state.draft.calTime || "09:00")}" required><label>Horário</label></div>
       <div class="g-field"><input name="title" placeholder=" " value="${esc(state.draft.calTitle)}" required><label>O que é</label></div>
       ${peopleComboHTML("cal")}
       <div class="cal-add-acts">${btn("Marcar", "g-primary g-sm", 'data-act="add-cal"')}${btn("Cancelar", "g-quiet g-sm", 'data-act="cal-new"')}</div>
@@ -1387,7 +1387,7 @@ function pageTasks() {
   </div></header>
   <form class="glass glass-light quick" data-act="add-task">${ico("plus")}
     <input aria-label="Nova tarefa" placeholder="Nova tarefa" name="task" value="${esc(state.draft.task)}">
-    <div class="g-field"><input type="date" name="date" value="${esc(state.draft.taskDate || isoDay())}"><label>Data</label></div>
+    <div class="g-field" data-filled="true"><input type="date" name="date" placeholder=" " value="${esc(state.draft.taskDate || isoDay())}"><label>Data</label></div>
     ${btn("Adicionar", "g-primary g-sm", 'data-act="add-task"')}
     ${peopleComboHTML("task")}
   </form>
