@@ -690,12 +690,13 @@ body { background: transparent; }
 .ignore-list { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 4px; }
 .ignore-row {
   display: grid;
-  grid-template-columns: 1fr 44px;
+  grid-template-columns: 36px 1fr 44px;
   align-items: center;
   gap: 8px;
   padding: 8px 6px;
   border-radius: 18px;
 }
+.ignore-row .face { width: 36px !important; height: 36px !important; }
 .ignore-row:hover { background: var(--well); }
 .ignore-row :is(b, small) { display: block; line-height: 1.35; }
 .ignore-row .g-round { transform: rotate(45deg); }
@@ -852,4 +853,11 @@ main > * {
 .g-draw path {
   animation: none !important;
   stroke-dashoffset: 0 !important;
+}
+.g-sheet {
+  z-index: 50;
+}
+html:has(.g-sheet[open]) .phone-bar {
+  visibility: hidden;
+  pointer-events: none;
 }

@@ -408,34 +408,35 @@ function asPick(row) {
     pic: row.pic || row.profilePicUrl || "",
   };
 }
-function peopleHits(q = "", n = 8) {
+function peopleHits(q = "", n = 8, opts = {}) {
   const ql = String(q || "").trim().toLowerCase();
   const seen = new Set();
   const out = [];
   const push = (row) => {
     const p = asPick(row);
     if (!p.id || seen.has(p.id) || isGroupJid(p.jid)) return;
+    if (opts.skipIgnored && isIgnoredJid(p.jid, p)) return;
     const blob = `${p.name} ${p.jid} ${jidToPhone(p.jid)}`.toLowerCase();
     if (ql && !blob.includes(ql)) return;
     seen.add(p.id);
     out.push(p);
   };
-  for (const t of sortedThreads()) {
-    push(t);
-    if (out.length >= n) return out;
-  }
-  for (const c of peopleList()) {
-    push(c);
-    if (out.length >= n) return out;
+  const fromContacts = opts.fromContacts ? [peopleList(), sortedThreads()] : [sortedThreads(), peopleList()];
+  for (const src of fromContacts) {
+    for (const row of src) {
+      push(row);
+      if (out.length >= n) return out;
+    }
   }
   return out;
 }
 function peopleMenuHTML(kind, q) {
-  const hits = peopleHits(q, 8);
-  const hint = q.trim() ? "Resultados" : "Do topo do chat";
+  const ignore = kind === "ignore";
+  const hits = peopleHits(q, ignore ? 12 : 8, { fromContacts: ignore, skipIgnored: ignore });
+  const hint = ignore ? (q.trim() ? "Contatos" : "Da lista de contatos") : (q.trim() ? "Resultados" : "Do topo do chat");
   return `<ul class="people-menu" role="listbox" aria-label="${hint}">
     ${hits.length ? hits.map((c) => `<li><button type="button" class="people-hit" data-act="link-contact" data-kind="${kind}" data-id="${esc(c.id)}" data-jid="${esc(c.jid)}" data-name="${esc(c.name)}" data-face="${esc(c.face)}" data-pic="${esc(c.pic)}">${evoPortrait({ face: c.face, profilePicUrl: c.pic, pushName: c.name }, 36)}<span><b>${esc(c.name)}</b><small>${esc(jidToPhone(c.jid) || "WhatsApp")}</small></span></button></li>`).join("") : `<li class="people-empty">Nenhum contato</li>`}
-    <li><button type="button" class="people-hit people-none" data-act="link-contact" data-kind="${kind}" data-id="">Sem contato</button></li>
+    ${ignore ? "" : `<li><button type="button" class="people-hit people-none" data-act="link-contact" data-kind="${kind}" data-id="">Sem contato</button></li>`}
   </ul>`;
 }
 function peopleComboHTML(kind) {
@@ -450,8 +451,8 @@ function peopleComboHTML(kind) {
   }
   return `<div class="people-combo" data-kind="${kind}">
     <div class="g-field people-field">
-      <input name="peopleQ" data-kind="${kind}" data-act="people-open" placeholder=" " autocomplete="off" aria-label="Contato" aria-autocomplete="list">
-      <label>Contato</label>
+      <input name="peopleQ" data-kind="${kind}" data-act="people-open" placeholder=" " autocomplete="off" aria-label="${kind === "ignore" ? "Buscar contato" : "Contato"}" aria-autocomplete="list">
+      <label>${kind === "ignore" ? "Buscar na lista de contatos" : "Contato"}</label>
     </div>
   </div>`;
 }
@@ -1460,11 +1461,12 @@ function pageAgent() {
         <small class="g-tick">${(a.ignore || []).length}</small>
       </header>
       ${(a.ignore || []).length ? `<ul class="ignore-list">${(a.ignore || []).map((row, i) => `<li class="ignore-row">
-        <span><b>${esc(ignoreLabel(row))}</b><small>${esc(row.note || row.jid)}</small></span>
+        ${evoPortrait({ face: row.face, profilePicUrl: row.pic, pushName: ignoreLabel(row) }, 36)}
+        <span><b>${esc(ignoreLabel(row))}</b><small>${esc(row.note || jidToPhone(row.jid) || row.jid)}</small></span>
         <button type="button" class="g-round" aria-label="Tirar da lista preta" data-act="agent-ignore-del" data-i="${i}">${ico("plus")}</button>
       </li>`).join("")}</ul>` : `<p class="empty">Ninguém na lista preta. O Jairzinho atende qualquer tutor.</p>`}
       <form class="rule-add" data-act="agent-ignore-add">
-        <div class="g-field"><input name="who" placeholder=" " required><label>Número ou JID</label></div>
+        ${peopleComboHTML("ignore")}
         <div class="g-field"><input name="note" placeholder=" "><label>Por quê (opcional)</label></div>
         ${btn(`${ico("plus")}Colocar na lista preta`, "g-quiet g-sm on-well", 'data-act="agent-ignore-add"')}
       </form>
@@ -1580,7 +1582,6 @@ function moreSheet(cur) {
     ["/reports", "reports", "Relatórios"],
     ["/settings", "settings", "Ajustes"],
   ];
-  const dark = document.documentElement.dataset.theme !== "light";
   return `<dialog class="glass g-modal g-sheet" aria-label="Mais" open>
     <div class="g-modal-in">
       <div class="g-grab"><i></i><h2>Mais</h2></div>
@@ -1588,7 +1589,6 @@ function moreSheet(cur) {
         ${tiles.map(([href, icon, label]) => `<a data-on="${cur === href}" href="#${href}">${ico(icon)}${label}</a>`).join("")}
         <a href="#/sign-in">${ico("lock")}Sair</a>
       </div>
-      <div class="more-dark"><b>Modo escuro</b>${sky(dark)}</div>
       ${btn("Pronto", "g-primary g-md g-wide g-sheet-done", 'data-act="more-close"')}
     </div>
   </dialog>`;
@@ -1797,13 +1797,18 @@ function onClick(e) {
     const kind = el.dataset.kind;
     if (!kind) return;
     const id = el.dataset.id || "";
-    state.link[kind] = id ? {
+    const pick = id ? {
       id,
       jid: el.dataset.jid || "",
       name: el.dataset.name || "",
       face: el.dataset.face || "",
       pic: el.dataset.pic || "",
     } : null;
+    if (kind === "ignore") {
+      addIgnorePerson(pick, form?.note?.value);
+      return;
+    }
+    state.link[kind] = pick;
     render();
     return;
   }
@@ -2019,22 +2024,52 @@ function onSubmit(e) {
   }
   if (form.dataset.act === "agent-ignore-add") addIgnoreFromForm(form);
 }
-function addIgnoreFromForm(form) {
-  if (!form) return;
-  const who = (form.who?.value || "").trim();
-  const note = (form.note?.value || "").trim();
-  const jid = who.includes("@") ? who : (who.replace(/\D/g, "") || who);
-  if (!jid) return;
-  if (isIgnoredJid(jid, { jid })) {
+function addIgnorePerson(pick, note) {
+  const q = String(pick?.jid || pick?.id || "").trim();
+  if (!q) {
+    toast("Escolha um contato da lista.", "bad");
+    return;
+  }
+  const jid = q.includes("@") ? q : (q.replace(/\D/g, "") || q);
+  if (isIgnoredJid(jid, pick || { jid })) {
     toast("Já está na lista preta.", "bad");
     return;
   }
   const digits = jid.replace(/\D/g, "");
-  const c = findPerson(jid) || peopleList().find((x) => ignoreKey(x.remoteJid) === ignoreKey(jid) || jidDigits(x.remoteJid) === digits);
-  state.agent.ignore.push({ jid: c?.remoteJid || jid, name: c?.pushName || "", note });
+  const c = findPerson(jid)
+    || peopleList().find((x) => ignoreKey(x.remoteJid) === ignoreKey(jid) || jidDigits(x.remoteJid) === digits)
+    || findThread(pick?.id || jid);
+  state.agent.ignore.push({
+    jid: c?.remoteJid || c?.jid || jid,
+    name: pick?.name || c?.pushName || c?.name || "",
+    note: String(note || "").trim(),
+    face: pick?.face || c?.face || "",
+    pic: pick?.pic || c?.profilePicUrl || c?.pic || "",
+  });
+  delete state.link.ignore;
   saveAgent();
   toast("Na lista preta. O bot não responde.");
   render();
+}
+function addIgnoreFromForm(form) {
+  if (!form) return;
+  const note = (form.note?.value || "").trim();
+  const linked = state.link.ignore;
+  if (linked?.jid || linked?.id) {
+    addIgnorePerson(linked, note);
+    return;
+  }
+  const who = (form.peopleQ?.value || form.who?.value || "").trim();
+  const hits = who ? peopleHits(who, 1, { fromContacts: true, skipIgnored: true }) : [];
+  if (hits[0]) {
+    addIgnorePerson(hits[0], note);
+    return;
+  }
+  if (!who) {
+    toast("Escolha um contato da lista.", "bad");
+    return;
+  }
+  addIgnorePerson({ id: who, jid: who.includes("@") ? who : who.replace(/\D/g, "") }, note);
 }
 
 function onInput(e) {
