@@ -14,6 +14,7 @@ const I = {
   search: "M11 5a6 6 0 1 0 0 12 6 6 0 0 0 0-12ZM15.500 15.500l4 4",
   plus: "M6 12h12M12 6v12",
   more: "M5 8h14M5 16h14",
+  dots: "M12 6.2a1.4 1.4 0 1 0 0-2.8 1.4 1.4 0 0 0 0 2.8Zm0 7.2a1.4 1.4 0 1 0 0-2.8 1.4 1.4 0 0 0 0 2.8Zm0 7.2a1.4 1.4 0 1 0 0-2.8 1.4 1.4 0 0 0 0 2.8Z",
   chev: "m9.500 6.500 5.500 5.500-5.500 5.500",
   chevL: "m14.500 6.500-5.500 5.500 5.500 5.500",
   lock: "M7 10.500h10a1.500 1.500 0 0 1 1.500 1.500v6a1.500 1.500 0 0 1-1.500 1.500H7A1.500 1.500 0 0 1 5.500 18v-6A1.500 1.500 0 0 1 7 10.500ZM8.500 10.500V8a3.500 3.500 0 0 1 7 0v2.500",
@@ -26,15 +27,13 @@ const I = {
 const state = {
   fabric: 0,
   dayDone: [false, false, false],
-  todos: [],
-  tasks: [],
   events: [],
   calWeek: 0,
   calDay: (new Date().getDay() + 6) % 7,
   calForm: false,
+  calEdit: null,
   link: {},
-  draft: { todo: "", todoDate: "", task: "", taskDate: "", calTitle: "", calTime: "09:00", calDate: "" },
-  taskBy: 0,
+  draft: { calTitle: "", calTime: "09:00", calDate: "" },
   more: false,
   peopleQ: "",
   peoplePage: 1,
@@ -43,6 +42,8 @@ const state = {
     chat: "ines",
     human: false,
     stick: true,
+    menu: false,
+    calAsk: null,
     listPage: 1,
     started: Date.now() - 1000 * 60 * 64,
   },
@@ -384,33 +385,19 @@ function weekDays() {
 function fmtDate(iso) {
   return parseISO(iso).toLocaleDateString("pt-BR", { weekday: "long", day: "numeric", month: "long" });
 }
-function fmtShort(iso) {
-  const d = parseISO(iso);
-  const today = isoDay();
-  if (iso === today) return "Hoje";
-  if (iso === isoDay(addDays(new Date(), 1))) return "Amanhã";
-  return d.toLocaleDateString("pt-BR", { weekday: "short", day: "numeric", month: "short" });
-}
-function weekEndISO() {
-  return isoDay(addDays(mondayOf(new Date()), 6));
-}
-function taskBucket(t) {
-  const today = isoDay();
-  const d = t.date || today;
-  if (d < today) return "Atrasadas";
-  if (d === today) return "Hoje";
-  if (d <= weekEndISO()) return "Esta semana";
-  return "Depois";
+function jumpToDay(iso) {
+  const picked = parseISO(iso);
+  state.calWeek = Math.round((mondayOf(picked) - mondayOf(new Date())) / (7 * 24 * 60 * 60 * 1000));
+  state.calDay = (picked.getDay() + 6) % 7;
 }
 function loadPlan() {
   try {
     const raw = JSON.parse(localStorage.glass_plan || "null");
-    if (Array.isArray(raw?.tasks)) state.tasks = raw.tasks;
     if (Array.isArray(raw?.events)) state.events = raw.events;
   } catch {}
 }
 function savePlan() {
-  try { localStorage.glass_plan = JSON.stringify({ tasks: state.tasks, events: state.events }); } catch {}
+  try { localStorage.glass_plan = JSON.stringify({ events: state.events }); } catch {}
 }
 function asPick(row) {
   return {
@@ -488,24 +475,9 @@ function linkedFrom(kind) {
   if (!c?.id) return {};
   return { contact: c.name, contactId: c.id, jid: c.jid || "", face: c.face || "", pic: c.pic || "" };
 }
-function addTaskFromForm(form, kind = "task") {
-  if (!form) return;
-  const v = (form.task?.value || "").trim();
-  if (!v) return;
-  const date = (form.date?.value || "").trim() || isoDay();
-  const linked = linkedFrom(kind);
-  state.tasks.unshift({
-    id: uid(),
-    t: v,
-    on: false,
-    date,
-    ...linked,
-  });
-  delete state.link[kind];
-  if (kind === "todo") { state.draft.todo = ""; state.draft.todoDate = ""; }
-  else { state.draft.task = ""; state.draft.taskDate = ""; }
-  savePlan();
-  render();
+function linkThread(t) {
+  if (!t) return null;
+  return { id: t.id, jid: t.jid || "", name: t.name || "", face: t.face || "", pic: t.pic || "" };
 }
 function addCalFromForm(form) {
   if (!form) return;
@@ -514,8 +486,7 @@ function addCalFromForm(form) {
   const day = (form.date?.value || "").trim() || selectedDayISO();
   if (!title) return;
   const linked = linkedFrom("cal");
-  state.events.push({
-    id: uid(),
+  const row = {
     day,
     t: time,
     title,
@@ -526,22 +497,62 @@ function addCalFromForm(form) {
     jid: linked.jid || "",
     face: linked.face || "",
     pic: linked.pic || "",
-    done: false,
-  });
-  const picked = parseISO(day);
-  state.calWeek = Math.round((mondayOf(picked) - mondayOf(new Date())) / (7 * 24 * 60 * 60 * 1000));
-  state.calDay = (picked.getDay() + 6) % 7;
+  };
+  const edit = state.events.find((e) => e.id === state.calEdit);
+  if (edit) Object.assign(edit, row);
+  else state.events.push({ id: uid(), done: false, ...row });
+  jumpToDay(day);
   state.calForm = false;
+  state.calEdit = null;
   delete state.link.cal;
   state.draft.calTitle = "";
   state.draft.calTime = "09:00";
   state.draft.calDate = "";
   savePlan();
-  toast("Horário marcado.");
+  toast(edit ? "Horário atualizado." : "Horário marcado.");
   render();
+}
+function openCalForm(opts = {}) {
+  state.calForm = true;
+  state.calEdit = opts.id || null;
+  state.draft.calTitle = opts.title || "";
+  state.draft.calTime = opts.time || "09:00";
+  state.draft.calDate = opts.day || selectedDayISO();
+  if (opts.link === null) delete state.link.cal;
+  else if (opts.link) state.link.cal = opts.link;
+  if (opts.day) jumpToDay(opts.day);
+  state.wa.menu = false;
+}
+function calFormHTML() {
+  const edit = state.events.find((e) => e.id === state.calEdit);
+  const iso = edit?.day || state.draft.calDate || selectedDayISO();
+  return `<form class="cal-add" data-act="add-cal">
+    <div class="g-field" data-filled="true"><input type="date" name="date" placeholder=" " value="${esc(iso)}" required><label>Data</label></div>
+    <div class="g-field" data-filled="true"><input name="time" type="time" placeholder=" " value="${esc(state.draft.calTime || edit?.t || "09:00")}" required><label>Horário</label></div>
+    <div class="g-field"><input name="title" placeholder=" " value="${esc(state.draft.calTitle || edit?.title || "")}" required><label>O que é</label></div>
+    ${peopleComboHTML("cal")}
+    <div class="cal-add-acts">${btn(edit ? "Salvar" : "Marcar", "g-primary g-sm", 'data-act="add-cal"')}${edit ? btn("Excluir", "g-quiet g-sm", 'data-act="cal-del"') : ""}${btn("Cancelar", "g-quiet g-sm", 'data-act="cal-new"')}</div>
+  </form>`;
 }
 function dayEvents(iso = selectedDayISO()) {
   return state.events.filter((e) => e.day === iso).sort((a, b) => String(a.t).localeCompare(String(b.t)));
+}
+function eventsForThread(t) {
+  if (!t) return [];
+  const keys = [t.id, t.jid, t.pnJid].filter(Boolean).map((s) => String(s).toLowerCase());
+  const digits = keys.map((k) => k.split("@")[0].replace(/\D/g, "")).filter((d) => d.length >= 8);
+  return state.events.filter((e) => {
+    const ek = [e.chat, e.jid, e.contactId].filter(Boolean).map((s) => String(s).toLowerCase());
+    if (ek.some((k) => keys.includes(k))) return true;
+    const ed = ek.map((k) => k.split("@")[0].replace(/\D/g, "")).filter(Boolean);
+    return ed.some((d) => digits.includes(d));
+  }).sort((a, b) => `${a.day}${a.t}`.localeCompare(`${b.day}${b.t}`));
+}
+function nextEventForThread(t) {
+  const all = eventsForThread(t);
+  if (!all.length) return null;
+  const today = isoDay();
+  return all.find((e) => e.day >= today) || all[all.length - 1];
 }
 function saveEvoConfig() {
   try {
@@ -1123,7 +1134,6 @@ function navItems() {
     ["/chat", "inbox", "Chat", unreadTotal() ? String(unreadTotal() > 99 ? "99+" : unreadTotal()) : ""],
     ["/agente", "agent", "Agente"],
     ["/calendar", "cal", "Agenda"],
-    ["/tasks", "check", "Tarefas"],
     "Studio",
     ["/contacts", "contacts", "Contatos", peopleList().length ? String(peopleList().length) : ""],
     ["/reports", "reports", "Relatórios"],
@@ -1153,7 +1163,6 @@ function phone(cur) {
     ["/", "today", "Hoje"],
     ["/chat", "inbox", "Chat"],
     ["/calendar", "cal", "Agenda"],
-    ["/tasks", "check", "Tarefas"],
   ];
   return `<nav class="glass g-tabs phone-bar" aria-label="Páginas">
     <span aria-hidden="true" class="g-slide" data-dir="on"></span>
@@ -1166,17 +1175,13 @@ function phone(cur) {
 }
 
 function tools() {
-  return `<div class="tools">
-    ${btn(`${ico("search")}Buscar<kbd class="g-kbd">⌘K</kbd>`, "glass g-glass g-md", 'data-act="search"')}
-  </div>`;
+  return "";
 }
 
 function pageToday() {
   const waiting = threads().filter((t) => t.status === "humano" || t.unread);
   const today = isoDay();
   const ev = dayEvents(today);
-  const todayTasks = state.tasks.filter((x) => (x.date || today) === today);
-  const open = todayTasks.filter((x) => !x.on).length;
   const rulesOn = (state.agent.rules || []).filter((r) => r.on).length;
   return `<header class="head home-head">
     <h1>${greet()}, Vinícius</h1>
@@ -1188,7 +1193,7 @@ function pageToday() {
       ${ev.length ? `<ol>
         ${ev.map((row) => `<li data-done="${!!row.done}" data-next="${!row.done}">
           <time>${esc(row.t)}</time>
-          <button type="button" class="day-main"${row.chat ? ` data-act="write" data-id="${esc(row.chat)}"` : ""}>${evoPortrait({ face: row.face, profilePicUrl: row.pic, pushName: row.contact || row.title }, 52)}<span><b>${esc(row.title)}</b><small>${esc(row.contact || row.sub || "")}</small></span></button>
+          <button type="button" class="day-main" data-act="cal-edit" data-id="${esc(row.id)}">${evoPortrait({ face: row.face, profilePicUrl: row.pic, pushName: row.contact || row.title }, 52)}<span><b>${esc(row.title)}</b><small>${esc(row.contact || row.sub || "")}</small></span></button>
           <button type="button" class="tick" aria-pressed="${!!row.done}" aria-label="${esc(row.title)}: feito" data-act="tick" data-id="${esc(row.id)}">${ico("check")}</button>
         </li>`).join("")}
       </ol>` : `<p class="empty">Nada marcado hoje.</p>`}
@@ -1211,21 +1216,6 @@ function pageToday() {
       </div>
       <p class="agent-preview">${esc(state.agent.greeting)}</p>
       <p class="soft">Manual: ${rulesOn} regras obrigatórias. ${state.agent.handoff ? "Passa para humano quando pedirem." : "Não passa sozinho."}</p>
-    </section>
-    <section class="glass glass-light g-card todo">
-      <header class="g-card-top"><h3>Tarefas de hoje</h3><span class="soft"><a class="more" href="#/tasks">${open ? `${open} abertas` : "Ver todas"}${ico("chev")}</a></span></header>
-      <div>
-        ${todayTasks.length ? todayTasks.map((x) => `<label class="g-check" data-strike="true">
-          <input type="checkbox" ${x.on ? "checked" : ""} data-act="todo" data-id="${esc(x.id)}">
-          <span class="g-box">${ico("check")}</span>
-          <span class="g-check-text">${esc(x.t)}${x.contact ? `<small>${esc(x.contact)}</small>` : ""}</span>
-        </label>`).join("") : `<p class="empty">Nenhuma tarefa hoje.</p>`}
-      </div>
-      <form class="todo-add" data-act="add-todo">
-        <div class="todo-add-row">${ico("plus")}<input aria-label="Adicionar uma tarefa" placeholder="Adicionar uma tarefa" name="task" value="${esc(state.draft.todo)}"></div>
-        <div class="g-field" data-filled="true"><input type="date" name="date" placeholder=" " value="${esc(state.draft.todoDate || today)}"><label>Data</label></div>
-        ${peopleComboHTML("todo")}
-      </form>
     </section>
   </div>`;
 }
@@ -1283,6 +1273,9 @@ function pageWhatsApp() {
     </section>`;
   }
 
+  const assumed = state.wa.human || open.status === "humano";
+  const booked = nextEventForThread(open);
+  const ask = state.wa.calAsk;
   return `<div class="chat-screen">
     <header class="head chat-head">
       <button type="button" class="g-round chat-back" aria-label="Voltar" data-act="wa-back">${ico("chevL")}</button>
@@ -1291,18 +1284,22 @@ function pageWhatsApp() {
         <h1>${esc(open.name)}</h1>
         ${open.phone ? `<p>${esc(open.phone)}</p>` : ""}
       </div>
+      <div class="chat-head-acts">
+        ${booked ? `<button type="button" class="g-round chat-cal" aria-label="Abrir agenda" title="Há horário na agenda" data-act="cal-ask">${ico("cal")}</button>` : ""}
+        <div class="chat-more">
+          <button type="button" class="g-round" aria-label="Mais opções" aria-expanded="${!!state.wa.menu}" data-act="chat-menu">${ico("dots")}</button>
+          ${state.wa.menu ? `<div class="chat-menu" role="menu">
+            <label class="chat-menu-row">${live ? "Sessão ligada" : "Sessão pausada"}<input type="checkbox" class="g-switch" data-act="wa-toggle" ${live ? "checked" : ""}></label>
+            <label class="chat-menu-row">${assumed ? "Você assumiu" : "Assumir"}<input type="checkbox" class="g-switch" data-act="wa-human" ${assumed ? "checked" : ""}></label>
+            <button type="button" class="chat-menu-row" data-act="cal-from-chat">Criar agenda</button>
+          </div>` : ""}
+        </div>
+      </div>
     </header>
-    <div class="chat-acts">
-      <label class="chat-bool">
-        <span>Sessão</span>
-        <input type="checkbox" class="g-switch" data-act="wa-toggle" ${live ? "checked" : ""} aria-label="Sessão ligada">
-      </label>
-      <label class="chat-bool">
-        <span>Assumir</span>
-        <input type="checkbox" class="g-switch" data-act="wa-human" ${state.wa.human || open.status === "humano" ? "checked" : ""} aria-label="Assumir conversa">
-      </label>
-      <button type="button" class="chat-bool" data-act="agent-ignore-toggle" data-jid="${esc(open.jid)}" data-name="${esc(open.name)}">${agentMuted(open) ? "O bot volta" : "Não responder"}</button>
-    </div>
+    ${ask ? `<div class="chat-ask" role="dialog" aria-label="Abrir agenda">
+      <p>${esc(open.name)} já tem horário ${fmtDate(ask.day)}, às ${esc(ask.t)}${ask.title ? ` · ${esc(ask.title)}` : ""}. Ir para a agenda?</p>
+      <div>${btn("Ir", "g-primary g-sm", 'data-act="cal-goto"')}${btn("Agora não", "g-quiet g-sm", 'data-act="cal-ask-no"')}</div>
+    </div>` : ""}
     <div class="glass chat chat-full">
       <ul class="bubbles">${open.msgsLoading ? "<li><p>Carregando mensagens…</p></li>" : (open.msgs || []).length ? open.msgs.map((m) => {
         const me = m.who === "me" || m.who === "agent";
@@ -1310,9 +1307,6 @@ function pageWhatsApp() {
         return `<li data-me="${me}" data-who="${m.who}">${tag}${bubbleInner(m)}</li>`;
       }).join("") : "<li><p>Nenhuma mensagem ainda.</p></li>"}</ul>
       <div class="chat-dock">
-        <div class="hints">
-          ${["Enviar dieta", "Agendar consulta", "Passar plano"].map((h) => `<button type="button" data-act="wa-hint" data-t="${h}">${h}</button>`).join("")}
-        </div>
         <footer><form data-act="wa-send" data-id="${open.id}">${ico("plus")}<input placeholder="${agentMuted(open) ? "O bot não responde este contato" : state.wa.human || !live || !state.agent.on ? "Escrever no WhatsApp" : esc(state.agent.name) + " está respondendo…"}" name="msg" autocomplete="off">${btn("Enviar", "g-primary g-sm")}</form></footer>
       </div>
     </div>
@@ -1342,65 +1336,14 @@ function pageCalendar() {
         </div>
       </div>
     </div>
-    ${ev.map((e) => `<button type="button" class="agenda-row"${e.chat ? ` data-act="write" data-id="${esc(e.chat)}"` : ""}>
+    ${ev.map((e) => `<button type="button" class="agenda-row" data-act="cal-edit" data-id="${esc(e.id)}">
       <time>${esc(e.t)}</time>
       ${evoPortrait({ face: e.face, pushName: e.who || e.contact || e.title, profilePicUrl: e.pic }, 44)}
       <span><b>${esc(e.title)}</b><small>${esc(e.contact || e.sub || "")}</small></span>
     </button>`).join("")}
     ${ev.length ? "" : '<p class="empty">Nada marcado.</p>'}
-    ${state.calForm ? `<form class="cal-add" data-act="add-cal">
-      <div class="g-field" data-filled="true"><input type="date" name="date" placeholder=" " value="${esc(state.draft.calDate || iso)}" required><label>Data</label></div>
-      <div class="g-field" data-filled="true"><input name="time" type="time" placeholder=" " value="${esc(state.draft.calTime || "09:00")}" required><label>Horário</label></div>
-      <div class="g-field"><input name="title" placeholder=" " value="${esc(state.draft.calTitle)}" required><label>O que é</label></div>
-      ${peopleComboHTML("cal")}
-      <div class="cal-add-acts">${btn("Marcar", "g-primary g-sm", 'data-act="add-cal"')}${btn("Cancelar", "g-quiet g-sm", 'data-act="cal-new"')}</div>
-    </form>` : btn(`${ico("plus")}Marcar um horário`, "g-quiet g-md on-well", 'data-act="cal-new"')}
+    ${state.calForm ? calFormHTML() : btn(`${ico("plus")}Marcar um horário`, "g-quiet g-md on-well", 'data-act="cal-new"')}
   </div>`;
-}
-
-function pageTasks() {
-  const open = state.tasks.filter((t) => !t.on);
-  const done = state.tasks.filter((t) => t.on);
-  const todayN = open.filter((t) => (t.date || isoDay()) === isoDay()).length;
-  let groups;
-  if (state.taskBy === 2) {
-    const keys = [...new Set(open.map((t) => t.contact || "Sem contato"))];
-    groups = keys.map((k) => ({ name: k, items: open.filter((t) => (t.contact || "Sem contato") === k) }));
-  } else if (state.taskBy === 1) {
-    groups = [
-      { name: "Com contato", items: open.filter((t) => t.contact) },
-      { name: "Sem contato", items: open.filter((t) => !t.contact) },
-    ].filter((g) => g.items.length);
-  } else {
-    groups = ["Atrasadas", "Hoje", "Esta semana", "Depois"]
-      .map((name) => ({ name, items: open.filter((t) => taskBucket(t) === name) }))
-      .filter((g) => g.items.length);
-  }
-  return `<header class="head"><div>
-    <h1>Tarefas</h1>
-    <p>${open.length ? `${open.length} a fazer${todayN ? `, ${todayN} hoje` : ""}.` : "Nada a fazer."}</p>
-  </div>
-  <div class="head-tools">
-    <div role="radiogroup" aria-label="Agrupar por" class="g-seg">
-      ${["Dia", "Canal", "Pessoa"].map((n, i) => `<label data-on="${state.taskBy === i}"><input type="radio" name="by" ${state.taskBy === i ? "checked" : ""} data-act="task-by" data-i="${i}">${n}</label>`).join("")}
-    </div>
-  </div></header>
-  <form class="glass glass-light quick" data-act="add-task">${ico("plus")}
-    <input aria-label="Nova tarefa" placeholder="Nova tarefa" name="task" value="${esc(state.draft.task)}">
-    <div class="g-field" data-filled="true"><input type="date" name="date" placeholder=" " value="${esc(state.draft.taskDate || isoDay())}"><label>Data</label></div>
-    ${btn("Adicionar", "g-primary g-sm", 'data-act="add-task"')}
-    ${peopleComboHTML("task")}
-  </form>
-  <div class="task-groups" data-by="${["Dia", "Canal", "Pessoa"][state.taskBy]}">
-    ${groups.length ? groups.map((g) => `<section class="glass glass-light g-card task-group">
-        <header class="task-head"><h2>${esc(g.name)}</h2><small class="g-tick">${g.items.length}</small></header>
-        <ul>${g.items.map((t) => `<li class="task">
-          <label class="g-check" data-strike="true"><input type="checkbox" ${t.on ? "checked" : ""} data-act="todo" data-id="${esc(t.id)}"><span class="g-box">${ico("check")}</span><span class="g-check-text">${esc(t.t)}${t.contact ? `<small>${esc(t.contact)}</small>` : ""}</span></label>
-          <button type="button" class="due" data-late="${taskBucket(t) === "Atrasadas"}">${esc(fmtShort(t.date || isoDay()))}</button>
-        </li>`).join("")}</ul>
-      </section>`).join("") : `<p class="empty">Nenhuma tarefa aberta.</p>`}
-  </div>
-  ${done.length ? `<section class="done"><p class="soft">${done.length} ${done.length === 1 ? "feita" : "feitas"}.</p></section>` : ""}`;
 }
 
 function contactSourceLine() {
@@ -1633,7 +1576,6 @@ function moreSheet(cur) {
   const tiles = [
     ["/chat", "inbox", "Chat"],
     ["/agente", "agent", "Agente"],
-    ["/tasks", "check", "Tarefas"],
     ["/contacts", "contacts", "Contatos"],
     ["/reports", "reports", "Relatórios"],
     ["/settings", "settings", "Ajustes"],
@@ -1644,7 +1586,6 @@ function moreSheet(cur) {
       <div class="g-grab"><i></i><h2>Mais</h2></div>
       <div class="more-grid">
         ${tiles.map(([href, icon, label]) => `<a data-on="${cur === href}" href="#${href}">${ico(icon)}${label}</a>`).join("")}
-        <button type="button" data-act="search">${ico("search")}Buscar</button>
         <a href="#/sign-in">${ico("lock")}Sair</a>
       </div>
       <div class="more-dark"><b>Modo escuro</b>${sky(dark)}</div>
@@ -1658,7 +1599,7 @@ function viewFor(p) {
   if (isChat(p)) return pageWhatsApp();
   if (p.startsWith("/agente")) return pageAgent();
   if (p.startsWith("/calendar")) return pageCalendar();
-  if (p.startsWith("/tasks")) return pageTasks();
+  if (p.startsWith("/tasks")) return pageCalendar();
   if (p.startsWith("/settings")) return pageSettings();
   if (p.startsWith("/contacts")) return pageContacts();
   if (p.startsWith("/reports")) return pageReports();
@@ -1676,16 +1617,18 @@ function pinChat() {
   };
 }
 function render() {
+  if (path().startsWith("/tasks")) {
+    location.replace("#/calendar");
+    return;
+  }
   const p = path();
   const app = document.getElementById("app");
+  const y = window.scrollY;
   app.innerHTML = `${side(p)}${tools()}<div class="main"><main>${viewFor(p)}</main></div>${phone(p)}${state.more ? moreSheet(p) : ""}`;
   document.documentElement.classList.toggle("chat-open", !!document.querySelector(".chat-screen"));
-  requestAnimationFrame(() => {
-    placeSlides();
-    pinChat();
-    requestAnimationFrame(() => { placeSlides(); pinChat(); });
-  });
-  setTimeout(() => { placeSlides(); pinChat(); }, 60);
+  placeSlides();
+  pinChat();
+  window.scrollTo(0, y);
 }
 
 function placeSlides() {
@@ -1701,6 +1644,7 @@ function placeSlides() {
     if (nav.classList.contains("g-tabs")) {
       slide.style.inset = `${pad}px ${nr.right - r.right + 0}px ${pad}px ${r.left - nr.left}px`;
     }
+    slide.classList.add("is-set");
   });
 }
 
@@ -1712,14 +1656,6 @@ function setTheme(dark) {
 
 function captureDraft(form) {
   if (!form) return;
-  if (form.task && form.dataset.act === "add-todo") {
-    state.draft.todo = form.task.value;
-    if (form.date) state.draft.todoDate = form.date.value;
-  }
-  if (form.task && form.dataset.act === "add-task") {
-    state.draft.task = form.task.value;
-    if (form.date) state.draft.taskDate = form.date.value;
-  }
   if (form.title) state.draft.calTitle = form.title.value;
   if (form.time) state.draft.calTime = form.time.value;
   if (form.dataset.act === "add-cal" && form.date) state.draft.calDate = form.date.value;
@@ -1729,6 +1665,10 @@ function onClick(e) {
   const openPick = e.target.closest("[data-act=people-open]");
   if (openPick) {
     openPeopleMenu(openPick.dataset.kind, openPick.value);
+  }
+  if (state.wa.menu && !e.target.closest(".chat-more")) {
+    state.wa.menu = false;
+    if (!e.target.closest("[data-act]")) { render(); return; }
   }
   const a = e.target.closest("a[href^='#']");
   if (a) {
@@ -1750,10 +1690,6 @@ function onClick(e) {
     const ev = state.events.find((x) => x.id === el.dataset.id);
     if (ev) { ev.done = !ev.done; savePlan(); render(); }
   }
-  if (act === "todo") {
-    const row = state.tasks.find((x) => x.id === el.dataset.id);
-    if (row) { row.on = el.checked; savePlan(); }
-  }
   if (act === "write") {
     const id = el.dataset.id;
     const t = findThread(id) || threads()[0];
@@ -1771,19 +1707,78 @@ function onClick(e) {
     return;
   }
   if (act === "cal-new") {
-    state.calForm = !state.calForm;
-    if (state.calForm) state.draft.calDate = state.draft.calDate || selectedDayISO();
+    if (state.calForm) {
+      state.calForm = false;
+      state.calEdit = null;
+      delete state.link.cal;
+    } else {
+      openCalForm({ day: selectedDayISO(), link: null });
+    }
     render();
+    return;
+  }
+  if (act === "cal-edit") {
+    const ev = state.events.find((x) => x.id === el.dataset.id);
+    if (!ev) return;
+    openCalForm({
+      id: ev.id,
+      title: ev.title,
+      time: ev.t,
+      day: ev.day,
+      link: ev.chat ? { id: ev.chat, jid: ev.jid, name: ev.contact, face: ev.face, pic: ev.pic } : null,
+    });
+    if (!path().startsWith("/calendar")) go("/calendar");
+    else render();
+    return;
+  }
+  if (act === "cal-del") {
+    state.events = state.events.filter((x) => x.id !== state.calEdit);
+    state.calForm = false;
+    state.calEdit = null;
+    delete state.link.cal;
+    savePlan();
+    toast("Horário apagado.");
+    render();
+    return;
+  }
+  if (act === "cal-from-chat") {
+    const t = findThread(state.wa.chat);
+    openCalForm({ day: isoDay(), link: linkThread(t) });
+    go("/calendar");
+    return;
+  }
+  if (act === "chat-menu") {
+    state.wa.menu = !state.wa.menu;
+    render();
+    return;
+  }
+  if (act === "cal-ask") {
+    const t = findThread(state.wa.chat);
+    const ev = nextEventForThread(t);
+    if (!ev) return;
+    state.wa.calAsk = { id: ev.id, day: ev.day, t: ev.t, title: ev.title };
+    state.wa.menu = false;
+    render();
+    return;
+  }
+  if (act === "cal-ask-no") {
+    state.wa.calAsk = null;
+    render();
+    return;
+  }
+  if (act === "cal-goto") {
+    const ev = state.events.find((x) => x.id === state.wa.calAsk?.id) || nextEventForThread(findThread(state.wa.chat));
+    state.wa.calAsk = null;
+    if (!ev) return;
+    jumpToDay(ev.day);
+    state.calForm = false;
+    state.calEdit = null;
+    go("/calendar");
     return;
   }
   if (act === "add-cal") {
     const form = el.closest("form");
     if (form) addCalFromForm(form);
-    return;
-  }
-  if (act === "add-task") {
-    const form = el.closest("form");
-    if (form) addTaskFromForm(form);
     return;
   }
   if (act === "people-clear") {
@@ -1812,8 +1807,6 @@ function onClick(e) {
     render();
     return;
   }
-  if (act === "task-by") { state.taskBy = +el.dataset.i; render(); }
-  if (act === "search") toast("A busca está pronta. Experimente ⌘K.");
   if (act === "agent-toggle") {
     state.agent.on = el.checked;
     saveAgent();
@@ -1980,28 +1973,12 @@ function onClick(e) {
     ensureThreadPic(t);
     fetchThreadMessages(t);
   }
-  if (act === "wa-hint") {
-    const t = findThread(state.wa.chat);
-    if (!t) return;
-    const replies = {
-      "Enviar dieta": "Mandei o cardápio da Luna: transição em 7 dias, 40 g de manhã e 35 g à noite. O Vinícius confirma se o peso mudou.",
-      "Agendar consulta": "Posso te receber amanhã às 16:30 no studio em Pituba, ou quinta de manhã em Lauro de Freitas.",
-      "Passar plano": "O plano nutricional do Max está em R$ 480, com retorno em 21 dias. Quer que eu envie o PDF?",
-    };
-    const asAgent = state.agent.on && !state.wa.human;
-    t.msgs.push({ who: asAgent ? "agent" : "me", t: replies[el.dataset.t] || el.dataset.t });
-    t.preview = (asAgent ? state.agent.name + ": " : "Você: ") + t.msgs[t.msgs.length - 1].t;
-    t.unread = false;
-    state.wa.stick = true;
-    render();
-  }
 }
 
 function onSubmit(e) {
   const form = e.target.closest("form[data-act]");
   if (!form) return;
   e.preventDefault();
-  if (form.dataset.act === "add-todo") addTaskFromForm(form, "todo");
   if (form.dataset.act === "wa-send") {
     const v = form.msg.value.trim();
     if (!v) return;
@@ -2014,7 +1991,6 @@ function onSubmit(e) {
     state.wa.stick = true;
     render();
   }
-  if (form.dataset.act === "add-task") addTaskFromForm(form);
   if (form.dataset.act === "add-cal") addCalFromForm(form);
   if (form.dataset.act === "evo-save") {
     saveEvoForm(form);
@@ -2147,11 +2123,6 @@ function boot() {
         e.preventDefault();
         const hit = e.target.closest(".people-combo")?.querySelector(".people-hit");
         if (hit) hit.click();
-        return;
-      }
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
-        e.preventDefault();
-        toast("A busca está pronta.");
       }
     });
     render();
