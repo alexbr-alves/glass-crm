@@ -414,10 +414,12 @@ function peopleHits(q = "", n = 8, opts = {}) {
   const out = [];
   const push = (row) => {
     const p = asPick(row);
-    if (!p.id || seen.has(p.id) || isGroupJid(p.jid)) return;
+    const keys = personKeys(row);
+    if (!p.id || isGroupJid(p.jid) || keys.some((k) => seen.has(k))) return;
     if (opts.skipIgnored && isIgnoredJid(p.jid, p)) return;
-    const blob = `${p.name} ${p.jid} ${jidToPhone(p.jid)}`.toLowerCase();
+    const blob = `${p.name} ${p.jid} ${jidToPhone(p.jid)} ${row.phone || ""}`.toLowerCase();
     if (ql && !blob.includes(ql)) return;
+    keys.forEach((k) => seen.add(k));
     seen.add(p.id);
     out.push(p);
   };
@@ -568,8 +570,82 @@ function saveEvoConfig() {
 function evoConfigured() {
   return !!(state.evo.url && state.evo.instance && state.evo.key);
 }
+function telKeys(d) {
+  if (!d || d.length < 10) return [];
+  const keys = [`tel:${d}`];
+  if (d.startsWith("55") && d.length === 13) keys.push(`tel:${d.slice(0, 4)}${d.slice(5)}`);
+  if (d.startsWith("55") && d.length === 12) keys.push(`tel:${d.slice(0, 4)}9${d.slice(4)}`);
+  return keys;
+}
+function personKeys(row) {
+  const keys = [];
+  for (const raw of [row?.remoteJid, row?.jid, row?.pnJid, row?.lid, row?.id]) {
+    const s = String(raw || "").trim().toLowerCase();
+    if (!s || isGroupJid(s)) continue;
+    keys.push(s);
+    if (!/@lid$/i.test(s)) keys.push(...telKeys(jidDigits(s)));
+  }
+  keys.push(...telKeys(String(row?.phone || "").replace(/\D/g, "")));
+  return keys;
+}
+function nicerName(a, b) {
+  const score = (n) => {
+    const s = String(n || "").trim();
+    if (!s) return 0;
+    if (/^\+?\d[\d\s.-]*$/.test(s)) return 1;
+    return 10 + s.length;
+  };
+  return score(a) >= score(b) ? (a || b || "") : (b || a || "");
+}
+function mergePersonRecord(a, b) {
+  const aPn = /@s\.whatsapp\.net$/i.test(String(a.remoteJid || a.jid || ""));
+  const bPn = /@s\.whatsapp\.net$/i.test(String(b.remoteJid || b.jid || ""));
+  const keep = bPn && !aPn ? b : a;
+  const drop = keep === a ? b : a;
+  const remoteJid = keep.remoteJid || keep.jid || drop.remoteJid || drop.jid;
+  const newer = (keep.at || keep.updatedAt || 0) >= (drop.at || drop.updatedAt || 0);
+  return {
+    ...drop,
+    ...keep,
+    remoteJid,
+    jid: keep.jid || remoteJid,
+    id: keep.id || drop.id,
+    pushName: nicerName(keep.pushName, drop.pushName),
+    name: nicerName(keep.name, drop.name),
+    profilePicUrl: keep.profilePicUrl || drop.profilePicUrl || "",
+    pic: keep.pic || drop.pic || keep.profilePicUrl || drop.profilePicUrl || "",
+    face: keep.face || drop.face || "",
+    phone: keep.phone || drop.phone || "",
+    pnJid: keep.pnJid || drop.pnJid || (/@s\.whatsapp\.net$/i.test(remoteJid) ? remoteJid : ""),
+    lid: keep.lid || drop.lid || (/@lid$/i.test(String(drop.remoteJid || drop.jid || "")) ? (drop.remoteJid || drop.jid) : ""),
+    isMyContact: !!(keep.isMyContact || drop.isMyContact),
+    unreadCount: Math.max(Number(keep.unreadCount) || 0, Number(drop.unreadCount) || 0),
+    at: Math.max(keep.at || 0, drop.at || 0),
+    msgs: (keep.msgs?.length || 0) >= (drop.msgs?.length || 0) ? (keep.msgs || drop.msgs) : drop.msgs,
+    preview: newer ? (keep.preview || drop.preview) : (drop.preview || keep.preview),
+  };
+}
+function uniquePeople(list) {
+  const out = [];
+  const idx = new Map();
+  for (const row of list || []) {
+    const keys = personKeys(row);
+    let found = -1;
+    for (const k of keys) {
+      if (idx.has(k)) { found = idx.get(k); break; }
+    }
+    if (found < 0) {
+      out.push(row);
+      found = out.length - 1;
+    } else {
+      out[found] = mergePersonRecord(out[found], row);
+    }
+    for (const k of personKeys(out[found])) idx.set(k, found);
+  }
+  return out;
+}
 function peopleList() {
-  return (state.evo.contacts || [])
+  return uniquePeople(state.evo.contacts || [])
     .filter((c) => !c.isGroup)
     .sort((a, b) => {
       const an = (a.pushName || "").trim();
@@ -581,9 +657,8 @@ function peopleList() {
 }
 function samePerson(a, b) {
   if (!a || !b) return false;
-  const ids = [a.remoteJid, a.jid, a.pnJid, a.lid].filter(Boolean);
-  const other = [b.remoteJid, b.jid, b.pnJid, b.lid].filter(Boolean);
-  return ids.some((id) => other.includes(id));
+  const other = new Set(personKeys(b));
+  return personKeys(a).some((k) => other.has(k));
 }
 function findPerson(jid) {
   return peopleList().find((c) => samePerson(c, { remoteJid: jid, jid, pnJid: jid, lid: jid }));
@@ -691,9 +766,12 @@ async function fetchEvolutionChats(quiet = true) {
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(data.error || `Evolution ${res.status}`);
-    const prev = new Map((state.evo.threads || []).map((t) => [t.jid, t]));
+    const prevList = state.evo.threads || [];
     const rows = Array.isArray(data.chats) ? data.chats : [];
-    state.evo.threads = rows.map((row) => chatFromEvo(row, prev.get(row.remoteJid)));
+    state.evo.threads = uniquePeople(rows.map((row) => {
+      const prev = prevList.find((t) => t.jid === row.remoteJid || samePerson(t, row));
+      return chatFromEvo(row, prev);
+    }));
     for (const t of state.evo.threads) {
       const c = peopleList().find((x) => samePerson(x, t) || x.remoteJid === t.jid);
       if (c && t.phone && !c.phone) c.phone = t.phone;
@@ -1047,7 +1125,7 @@ async function fetchEvolutionContacts() {
       throw new Error((data.error || `Evolution ${res.status}`) + extra);
     }
     const rows = Array.isArray(data.contacts) ? data.contacts : [];
-    state.evo.contacts = rows.map((row, i) => normalizeEvoContact(row, i));
+    state.evo.contacts = uniquePeople(rows.map((row, i) => normalizeEvoContact(row, i)));
     state.evo.live = true;
     state.evo.via = data.via || "findContacts";
     state.evo.connection = data.connection || "";
