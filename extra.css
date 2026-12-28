@@ -670,34 +670,24 @@ body { background: transparent; }
 }
 .people-combo {
   position: relative;
-  z-index: 3;
+  z-index: 4;
 }
-.people-field {
-  background: color-mix(in srgb, var(--ink) 8%, var(--well, transparent));
-  border-radius: 16px;
-  display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  overflow: hidden;
-}
-.people-field input {
-  width: 100%;
-  border: 0;
-  background: transparent;
-  font: inherit;
-  color: inherit;
-  outline: none;
-  min-height: 48px;
-  padding: 0 14px;
-}
+.people-combo.is-open { z-index: 12; }
+.people-combo .g-field { width: 100%; }
 .people-menu {
-  position: static;
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: calc(100% + 6px);
+  z-index: 20;
   margin: 0;
-  padding: 0 6px 8px;
+  padding: 6px;
   list-style: none;
-  max-height: 240px;
+  background: var(--tile-up, var(--well));
+  border-radius: 18px;
+  box-shadow: 0 18px 40px rgb(0 0 0 / .35);
+  max-height: 260px;
   overflow: auto;
-  border-top: 1px solid color-mix(in srgb, var(--ink) 10%, transparent);
 }
 .people-hit {
   width: 100%;
@@ -743,7 +733,8 @@ body { background: transparent; }
   margin-top: 12px;
   padding: 12px;
   border-radius: 18px;
-  background: var(--well, color-mix(in srgb, var(--ink) 5%, transparent));
+  overflow: visible;
+  background: color-mix(in srgb, var(--ink) 6%, transparent);
 }
 .cal-add-acts {
   display: flex;

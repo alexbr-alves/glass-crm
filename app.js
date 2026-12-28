@@ -462,18 +462,22 @@ function peopleComboHTML(kind) {
     </div>`;
   }
   return `<div class="people-combo" data-kind="${kind}">
-    <div class="people-field">
-      <input name="peopleQ" data-kind="${kind}" placeholder="Buscar contato" autocomplete="off" aria-label="Associar a um contato" aria-autocomplete="list">
+    <div class="g-field people-field">
+      <input name="peopleQ" data-kind="${kind}" data-act="people-open" placeholder=" " autocomplete="off" aria-label="Contato" aria-autocomplete="list">
+      <label>Contato</label>
     </div>
   </div>`;
 }
 function openPeopleMenu(kind, q = "") {
   const combo = document.querySelector(`.people-combo[data-kind="${kind}"]`);
   if (!combo) return;
-  combo.classList.add("is-open");
-  combo.querySelector(".people-menu")?.remove();
-  const field = combo.querySelector(".people-field") || combo;
-  field.insertAdjacentHTML("beforeend", peopleMenuHTML(kind, q));
+  try {
+    combo.classList.add("is-open");
+    combo.querySelector(".people-menu")?.remove();
+    combo.insertAdjacentHTML("beforeend", peopleMenuHTML(kind, q || ""));
+  } catch (err) {
+    console.error(err);
+  }
 }
 function closePeopleMenus() {
   document.querySelectorAll(".people-combo").forEach((el) => el.classList.remove("is-open"));
@@ -1722,6 +1726,10 @@ function captureDraft(form) {
 }
 function onClick(e) {
   if (!e.target.closest(".people-combo")) closePeopleMenus();
+  const openPick = e.target.closest("[data-act=people-open]");
+  if (openPick) {
+    openPeopleMenu(openPick.dataset.kind, openPick.value);
+  }
   const a = e.target.closest("a[href^='#']");
   if (a) {
     state.more = false;
@@ -2135,6 +2143,12 @@ function boot() {
       if (e.target.name === "peopleQ") openPeopleMenu(e.target.dataset.kind, e.target.value);
     });
     document.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && e.target.name === "peopleQ") {
+        e.preventDefault();
+        const hit = e.target.closest(".people-combo")?.querySelector(".people-hit");
+        if (hit) hit.click();
+        return;
+      }
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
         toast("A busca está pronta.");
